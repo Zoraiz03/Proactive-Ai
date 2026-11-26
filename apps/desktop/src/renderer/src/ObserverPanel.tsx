@@ -39,6 +39,9 @@ interface ObserverPanelProps {
   explanationCard?: ReactNode;
   explainQuestion?: string;
   explainScopeControl?: ReactNode;
+  explainTextLimit?: number;
+  explainOverLimit?: boolean;
+  askDisabledReason?: string;
   onExplainQuestionChange?: (value: string) => void;
   automaticRunEnabled: boolean;
   liveObserverCard: ReactNode;
@@ -83,7 +86,7 @@ interface ObserverPanelProps {
 export default function ObserverPanel({
   improveCard, improveGoal="readability", improveInstruction="", improveFullFile=false, onImproveGoalChange, onImproveInstructionChange, onImproveFullFileChange,
   fixCard, fixVerificationCard, fixProblem = "", onFixProblemChange,
-  explanationCard, explainScopeControl, explainQuestion = "", onExplainQuestionChange,
+  explanationCard, explainScopeControl, explainTextLimit = 500, explainOverLimit = false, askDisabledReason = "", explainQuestion = "", onExplainQuestionChange,
   automaticRunEnabled,
   liveObserverCard,
   automaticRunCard,
@@ -196,7 +199,8 @@ export default function ObserverPanel({
             </select>
           </label>
         </div>
-        {explanationModeActive && onExplainQuestionChange && <label className="observer-multi-file-request"><span>Question or instruction (optional)</span><textarea aria-label="Explanation guidance" rows={2} maxLength={500} value={explainQuestion} disabled={status === "thinking" || Boolean(conversationCard)} onChange={e => onExplainQuestionChange(e.target.value)} placeholder="For example: Explain this for a beginner" /><small>Uses selected code, or the current function and nearby lines. You will preview the focused context before it is sent; Context Tray items and other files stay excluded.</small></label>}
+        {mode === "explain" && onExplainQuestionChange && <><label className="observer-multi-file-request"><span>Ask a question or paste code</span><textarea aria-label="Ask a question or paste code" aria-invalid={explainOverLimit} aria-describedby="explain-composer-count" rows={5} value={explainQuestion} disabled={status === "thinking" || Boolean(conversationCard)} onChange={e => onExplainQuestionChange(e.target.value)} placeholder="Ask a question, or paste code or text to explain" /><small id="explain-composer-count" aria-live="polite">{explainQuestion.length.toLocaleString()} / {explainTextLimit.toLocaleString()} characters{explainOverLimit ? " — over the limit. Nothing is truncated; shorten it or change what to explain." : ""}</small></label>{explainScopeControl}</>}
+        {mode === "explain_document" && onExplainQuestionChange && <label className="observer-multi-file-request"><span>Question or instruction (optional)</span><textarea aria-label="Explanation guidance" rows={2} maxLength={500} value={explainQuestion} disabled={status === "thinking" || Boolean(conversationCard)} onChange={e => onExplainQuestionChange(e.target.value)} placeholder="For example: Explain this for a beginner" /><small>Uses the selected text or document context. You will preview the focused context before it is sent; Context Tray items and other files stay excluded.</small></label>}
         {mode === "improve_code" && onImproveGoalChange && <div className="observer-multi-file-request"><label>Improvement goal<select aria-label="Improvement goal" value={improveGoal} disabled={status==="thinking"||Boolean(conversationCard)} onChange={e=>onImproveGoalChange(e.target.value as 'readability'|'performance')}><option value="readability">Readability &amp; maintainability</option><option value="performance">Performance</option></select></label><label>Optional instruction<textarea aria-label="Improvement instruction" rows={3} maxLength={500} value={improveInstruction} disabled={status==="thinking"||Boolean(conversationCard)} onChange={e=>onImproveInstructionChange?.(e.target.value)} placeholder="Reduce duplication without changing the public API."/></label><label><input type="checkbox" aria-label="Approve active file scope" checked={improveFullFile} disabled={status==="thinking"||Boolean(conversationCard)} onChange={e=>onImproveFullFileChange?.(e.target.checked)}/> Explicitly approve active-file scope when no code is selected</label><small>Selection first, otherwise the current function. If no function is found, select code or approve the file above. Exact code and optional read-only configuration are previewed; never silently truncated.</small></div>}
         {mode === "fix_error" && onFixProblemChange && <label className="observer-multi-file-request"><span>What should this code do, or what is going wrong?</span><textarea aria-label="Fix Code problem" rows={3} maxLength={500} value={fixProblem} disabled={status === "thinking" || Boolean(conversationCard)} onChange={e=>onFixProblemChange(e.target.value)} placeholder="Optional: describe the expected behavior or problem" /><small>Uses the selection and bounded surroundings, or the active file including unsaved changes. You will preview everything before it is sent.</small></label>}
         {mode === "plan_multi_file" && <label className="observer-multi-file-request">
@@ -222,6 +226,7 @@ export default function ObserverPanel({
           </button>
           <button type="button" className="observer-undo" onClick={onUndo} disabled={!canUndo}>Undo</button>
         </div>
+        {mode === "explain" && !canAsk && askDisabledReason && <small className="observer-ask-reason" role="status">{askDisabledReason}</small>}
         <span className="observer-shortcut">{explanationModeActive ? "Explain" : "Ask"} with Ctrl/⌘ + Enter</span>
         </div>
       </section>}

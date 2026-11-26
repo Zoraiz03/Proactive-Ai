@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ObserverRequest } from '../../shared/observer';
+import type { ExplainRequest } from '../../shared/observer';
 import type { ExplanationResult } from '../../shared/explanation';
 import type { ObserverStatus } from './ObserverPanel';
 
 export function useExplanation(workspaceId: string | undefined, onStatus: (status: ObserverStatus) => void) {
- const [request, setRequest] = useState<ObserverRequest | null>(null);
+ const [request, setRequest] = useState<ExplainRequest | null>(null);
  const [snapshot, setSnapshot] = useState<{ path: string; content: string } | null>(null);
  const [result, setResult] = useState<ExplanationResult | null>(null);
  const [error, setError] = useState('');
@@ -33,7 +33,7 @@ export function useExplanation(workspaceId: string | undefined, onStatus: (statu
   finally { if (token === epoch.current) { inFlight.current = false; setBusy(false); } }
  };
  return { request, snapshot, result, error, busy, clear, cancel, epoch,
-  start: async (approved: ObserverRequest, source: { path: string; content: string }) => {
+  start: async (approved: ExplainRequest, source: { path: string; content: string } | null) => {
    if (inFlight.current) return;
    id.current = crypto.randomUUID(); setRequest(approved); setSnapshot(source); setResult(null);
    await run(() => window.observer.explain(id.current, approved));

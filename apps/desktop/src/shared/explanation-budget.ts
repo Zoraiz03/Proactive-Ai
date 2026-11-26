@@ -2,7 +2,7 @@ import type { ProjectContextPackage } from './project-context.ts';
 import type { ExplanationInput } from './explanation.ts';
 import { EXPLANATION_LIMITS } from './explanation.ts';
 
-type ExplainContext = Pick<ProjectContextPackage, 'activeFile' | 'cursor' | 'items' | 'limits'> & {intent:{mode:string;instruction:string}};
+type ExplainContext = Pick<ProjectContextPackage, 'items' | 'limits'> & {intent:{mode:string;instruction:string}; standalone?: boolean; activeFile?: {relativePath:string;fileName:string}; cursor?: {line:number;column:number}};
 
 // Application ceilings, not model capacities. No setting is raised automatically.
 export const EXPLAIN_BUDGET = { maximumCodeCharacters: 20000, contextTokens: 64000, framingTokens: 4096 } as const;
@@ -23,7 +23,8 @@ export function initialExplanationInput(context: ExplainContext): ExplanationInp
  return { question: question === 'Explain' ? 'Explain this code.' : question, messages: [] };
 }
 export function explanationData(context: ExplainContext, input: ExplanationInput) {
- return JSON.stringify({ fileName: context.activeFile.fileName, cursor: context.cursor, items: context.items, priorMessages: input.messages });
+ if (context.standalone) return JSON.stringify({ standalone: true, items: context.items, priorMessages: input.messages });
+ return JSON.stringify({ fileName: context.activeFile?.fileName, cursor: context.cursor, items: context.items, priorMessages: input.messages });
 }
 export function explanationBudget(context: ExplainContext, input = initialExplanationInput(context), provider: ExplainProvider = 'demo', model?: string) {
  const capacity = EXPLAIN_MODELS[provider];
@@ -36,10 +37,10 @@ export function explanationBudget(context: ExplainContext, input = initialExplan
  let error: string | null = null;
  if (provider === 'deepseek') error = 'Manual Explain cannot use the configured deepseek-chat model: its published support ended on 2026-07-24. Choose OpenAI, Gemini, Anthropic or Demo for Explain. No code was sent; no model was changed automatically.';
  else if (!capacity || (model && model !== capacity.model)) error = 'Explain model capacity is not configured. Select the supported provider model in Settings and preview again.';
- else if (context.items.some(i=>!['user_instruction','selected_code','current_symbol','nearby_code','complete_file'].includes(i.type) || i.truncated || i.redacted || (i.source.relativePath && i.source.relativePath!==context.activeFile.relativePath))) error = 'Explain requires exact, untruncated active-file context. Refresh Context Preview.';
+ else if (context.standalone ? (context.activeFile || context.cursor || context.items.length!==2 || context.items.some(i=>!['user_instruction','explain_input'].includes(i.type) || i.truncated || i.redacted || i.completeFile || i.source.provenance!=='user' || i.source.relativePath || i.source.lineStart)) : context.items.some(i=>!['user_instruction','selected_code','current_symbol','nearby_code','complete_file'].includes(i.type) || i.truncated || i.redacted || (i.source.relativePath && i.source.relativePath!==context.activeFile?.relativePath))) error = context.standalone ? 'Standalone Explain accepts only the text you typed. Refresh Context Preview.' : 'Explain requires exact, untruncated active-file context. Refresh Context Preview.';
  else {
   const oversized = context.items.find(i=>i.type!=='user_instruction' && i.content.length>codeLimit);
-  if(oversized) error = `Explain scope is ${oversized.content.length.toLocaleString()} characters; the manual Explain code limit is ${codeLimit.toLocaleString()}. Select less code or explicitly adjust Manual Explain code limit in Settings (up to 20,000). Nothing was sent or truncated.`;
+  if(oversized) error = `Explain scope is ${oversized.content.length.toLocaleString()} characters; the manual Explain code limit is ${codeLimit.toLocaleString()}. Select less code, shorten the text, or explicitly adjust Manual Explain code limit in Settings (up to 20,000). Nothing was sent or truncated.`;
   else if(characters>characterLimit) error = `Explain context, question and history total ${characters.toLocaleString()} characters; the total context limit is ${characterLimit.toLocaleString()}. Select less code or explicitly adjust Total AI context in Settings (up to 50,000). Nothing was sent or truncated.`;
   else if(totalTokens>tokenLimit || EXPLANATION_LIMITS.outputTokens>capacity.output) error = `Explain needs an estimated ${totalTokens.toLocaleString()} tokens including prompt framing and ${EXPLANATION_LIMITS.outputTokens.toLocaleString()} reserved response tokens; the application/model limit is ${tokenLimit.toLocaleString()}. Select a smaller scope or clear conversation history. Nothing was sent or truncated.`;
  }

@@ -4,7 +4,7 @@ import { validImproveContext, type ImproveCodeContext, type ImproveOutcome } fro
 import { validFixContext, type FixCodeContext, type FixCodeOutcome, type FixCodeResult } from "./fix-code.ts";
 import { validExplanationInput, type ExplanationInput, type ExplanationResult } from "./explanation.ts";
 import type { IpcResult } from "./workspace";
-import { validateProjectContextPackage, type ProjectContextPackage, type ProjectContextSeed } from "./project-context.ts";
+import { validateProjectContextPackage, validateStandaloneExplainContext, STANDALONE_EXPLAIN_INSTRUCTION, projectContextCost, type ProjectContextPackage, type ProjectContextSeed, type StandaloneExplainContext } from "./project-context.ts";
 import type { ObserverEditBase, StructuredObserverEdit } from "./ai-edit.ts";
 import { CONTEXT_TRAY_MAX_ITEMS, validateContextTrayItem } from "./context-tray.ts";
 import type { DocumentationDraftRequest, StructuredDocumentationEdit } from "./documentation-update.ts";
@@ -39,6 +39,7 @@ export const OBSERVER_PROVIDERS = [
 export const OBSERVER_CHANNELS = {
   prepare: "observer:prepare",
   explainScopes: "observer:explain-scopes",
+  prepareStandaloneExplain: "observer:prepare-standalone-explain",
   improveStart: "observer:improve-start",
   improveClarify: "observer:improve-clarify",
   improveClear: "observer:improve-clear",
@@ -124,6 +125,34 @@ export interface ObserverRequest {
   editBase?: ObserverEditBase;
 }
 
+/**
+ * Explain-only request for typed or pasted text. It has no active file, file name, language, cursor, selection or edit base.
+ * Every other request type keeps its required file fields (see ObserverRequest).
+ */
+export interface StandaloneExplainRequest {
+  traceId?: string;
+  explanation?: ExplanationInput;
+  provider: ObserverProvider;
+  model?: string;
+  storeHistory?: false;
+  mode: "explain";
+  kind: "code";
+  contextPackage: StandaloneExplainContext;
+  improveCode?: undefined; fixCode?: undefined; liveObserver?: undefined; automaticRun?: undefined; editBase?: undefined;
+  fileName?: undefined; language?: undefined; source?: undefined; cursorLine?: undefined; cursorColumn?: undefined;
+  selectedCode?: undefined; nearbyCode?: undefined; diagnostic?: undefined; runError?: undefined; activeFile?: undefined;
+}
+export type ExplainRequest = ObserverRequest | StandaloneExplainRequest;
+
+export interface StandaloneExplainPrepareRequest {
+  provider: ObserverProvider;
+  model?: string;
+  storeHistory?: false;
+  text: string;
+  maximumTotalCharacters: number;
+  maximumCharactersPerFile: number;
+}
+
 export interface ObserverPrepareRequest {
   provider: ObserverProvider;
   model?: string;
@@ -162,7 +191,8 @@ export interface ObserverBridge {
   fixStart: (id: string, request: ObserverRequest) => Promise<IpcResult<FixCodeResult>>;
   fixClarify: (id: string, answer: string, sourceHash: string) => Promise<IpcResult<FixCodeResult>>;
   fixClear: () => Promise<void>;
-  explain: (id: string, request: ObserverRequest) => Promise<IpcResult<ExplanationResult>>;
+  explain: (id: string, request: ExplainRequest) => Promise<IpcResult<ExplanationResult>>;
+  prepareStandaloneExplain: (request: StandaloneExplainPrepareRequest) => Promise<IpcResult<StandaloneExplainRequest>>;
   followup: (id: string, question: string) => Promise<IpcResult<ExplanationResult>>;
   cancelExplanation: () => Promise<void>;
   clearExplanation: () => Promise<void>;
@@ -356,6 +386,44 @@ export function validateObserverPrepareRequest(value: unknown): ObserverPrepareR
   if (request.model !== undefined && (typeof request.model !== "string" || !request.model || request.model.length > 100)) return null;
   if (request.storeHistory !== undefined && typeof request.storeHistory !== "boolean") return null;
   return request as ObserverPrepareRequest;
+}
+
+export function validateStandaloneExplainPrepareRequest(value: unknown): StandaloneExplainPrepareRequest | null {
+  if (!value || typeof value !== "object") return null;
+  const request = value as Partial<StandaloneExplainPrepareRequest> & Record<string, unknown>;
+  if (Object.keys(request).some((key) => !["provider", "model", "storeHistory", "text", "maximumTotalCharacters", "maximumCharactersPerFile"].includes(key))) return null;
+  if (!OBSERVER_PROVIDERS.includes(request.provider as ObserverProvider) || typeof request.text !== "string" || !request.text.trim() || request.text.length > 20_000) return null;
+  if (!isPositiveInteger(request.maximumTotalCharacters) || !isPositiveInteger(request.maximumCharactersPerFile)) return null;
+  if (request.model !== undefined && (typeof request.model !== "string" || !request.model || request.model.length > 100)) return null;
+  if (request.storeHistory !== undefined && request.storeHistory !== false) return null;
+  return request as StandaloneExplainPrepareRequest;
+}
+
+/** Builds the standalone package for exactly this text. Callers enforce size/privacy limits before using it. */
+export function standaloneExplainPackage(text: string, limits: { maximumTotalCharacters: number; maximumCharactersPerFile: number }): StandaloneExplainContext {
+  const item = (id: string, type: "user_instruction" | "explain_input", content: string, reason: string) => ({ id, type, priority: type === "user_instruction" ? 1 : 2, content, source: { provenance: "user" as const }, reason, ...projectContextCost(content), optional: false, completeFile: false, truncated: false, redacted: false });
+  const items = [
+    item("explain-instruction", "user_instruction", STANDALONE_EXPLAIN_INSTRUCTION, "Read-only instruction for text-only Explain."),
+    item("explain-input", "explain_input", text, "Text you typed or pasted into Observer, exactly as shown. No file, selection or cursor is attached."),
+  ];
+  const totalCharacters = items.reduce((n, i) => n + i.content.length, 0);
+  return { version: 1, standalone: true, intent: { mode: "explain", instruction: STANDALONE_EXPLAIN_INSTRUCTION }, items, omitted: [], totalCharacters, estimatedTokens: Math.ceil(totalCharacters / 4), limits: { maximumTotalCharacters: limits.maximumTotalCharacters, maximumRelatedFiles: 0, maximumCharactersPerFile: limits.maximumCharactersPerFile }, containsCompleteFile: false };
+}
+
+/** Explain accepts either a file-based request (unchanged contract) or the Explain-only standalone variant. */
+export function validateExplainRequest(value: unknown): ExplainRequest | null {
+  if (typeof value !== "object" || value === null) return null;
+  const request = value as Partial<StandaloneExplainRequest> & Record<string, unknown>;
+  if (request.contextPackage === undefined || (request.contextPackage as { standalone?: unknown } | null)?.standalone === undefined) return validateObserverRequest(value);
+  const allowed = ["traceId", "explanation", "provider", "model", "storeHistory", "mode", "kind", "contextPackage"];
+  if (Object.keys(request).some((key) => !allowed.includes(key))) return null;
+  if (request.traceId !== undefined && !/^[a-f0-9-]{36}$/.test(request.traceId)) return null;
+  const contextPackage = validateStandaloneExplainContext(request.contextPackage);
+  if (!contextPackage || request.mode !== "explain" || request.kind !== "code" || !OBSERVER_PROVIDERS.includes(request.provider as ObserverProvider)) return null;
+  if (request.model !== undefined && (typeof request.model !== "string" || !request.model || request.model.length > 100)) return null;
+  if (request.storeHistory !== undefined && request.storeHistory !== false) return null;
+  if (request.explanation !== undefined && (!validExplanationInput(request.explanation) || explanationBudget(contextPackage, request.explanation, request.provider as ObserverProvider, request.model).error)) return null;
+  return { ...(request.traceId ? { traceId: request.traceId } : {}), ...(request.explanation ? { explanation: request.explanation } : {}), provider: request.provider as ObserverProvider, ...(request.model ? { model: request.model } : {}), ...(request.storeHistory === false ? { storeHistory: false as const } : {}), mode: "explain", kind: "code", contextPackage };
 }
 
 export function validateObserverRequest(value: unknown): ObserverRequest | null {

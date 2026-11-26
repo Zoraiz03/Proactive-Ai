@@ -1,6 +1,7 @@
 import { observerInputBudget, observerTelemetry } from "../shared/observer-budget";
-import { explainFunction } from "./explain-context";
+import { explainFunction, buildStandaloneExplainContext } from "./explain-context";
 import { explanationBudget } from "../shared/explanation-budget";
+import { EXPLANATION_LIMITS } from "../shared/explanation";
 import {ImproveCodeSession} from "./improve-code-session";
 import {resolveImproveScope} from "./improve-scope";
 import { FixCodeSession } from "./fix-code-session";
@@ -12,12 +13,16 @@ import { BrowserWindow, clipboard, ipcMain, dialog, type IpcMainInvokeEvent } fr
 import {
   OBSERVER_CHANNELS,
   validateObserverPrepareRequest,
+  validateStandaloneExplainPrepareRequest,
+  validateExplainRequest,
   validateObserverOutcome,
   validateObserverRequest,
+  type StandaloneExplainRequest,
 } from "../shared/observer";
 import { ObserverApiClient } from "./observer-client";
 import { ProjectContextEngine, redactProjectSecrets } from "./project-context";
 import type { ObserverRequest } from "../shared/observer";
+import { isStandaloneExplainContext, type ExplainContextPackage } from "../shared/project-context";
 import type { ProjectContextPackage } from "../shared/project-context";
 import { createHash, randomUUID } from "node:crypto";
 import { isEditableObserverMode } from "../shared/ai-edit";
@@ -82,7 +87,7 @@ export function registerObserverIpc(
   ipcMain.handle(OBSERVER_CHANNELS.fixClear,event=>{if(isTrustedSender(event,getMainWindow))fix.clear();});
   ipcMain.handle(OBSERVER_CHANNELS.explain, async (event, id: string, value: unknown) => {
     if (!isTrustedSender(event, getMainWindow)) return { ok: false, error: 'Explanation request rejected.' };
-    const request = validateObserverRequest(value);
+    const request = validateExplainRequest(value);
     if (!request?.contextPackage || !controller.authorize(event.sender.id, request.contextPackage)) return { ok: false, error: 'Context changed. Review the preview again.' };
     cancelLive();
     return explanation.start(id, request);
@@ -99,6 +104,14 @@ export function registerObserverIpc(
     const request=validateObserverPrepareRequest(value);
     if(!request || request.seed.mode!=='explain' || request.seed.kind!=='code') return {ok:false,error:'Invalid explanation scope.'};
     return {ok:true,value:explainFunction(request.seed)};
+  });
+  ipcMain.handle(OBSERVER_CHANNELS.prepareStandaloneExplain, async (event, value: unknown) => {
+    if (!isTrustedSender(event, getMainWindow)) return { ok: false, error: "Observer context request was rejected." };
+    cancelLive();
+    const request = validateStandaloneExplainPrepareRequest(value);
+    if (!request) return { ok: false, error: "Typed text is empty, too long, or invalid. Nothing was sent." };
+    try { return { ok: true, value: await controller.prepareStandalone(event.sender.id, request) }; }
+    catch (error) { return { ok: false, error: error instanceof Error ? error.message : "Observer context could not be built." }; }
   });
   ipcMain.handle(OBSERVER_CHANNELS.prepare, async (event, value: unknown) => {
     if (!isTrustedSender(event, getMainWindow)) return { ok: false, error: "Observer context request was rejected." };
@@ -161,6 +174,7 @@ export function registerObserverIpc(
       controller.clearWorkspace();
       for (const channel of [OBSERVER_CHANNELS.improveStart, OBSERVER_CHANNELS.improveClarify, OBSERVER_CHANNELS.improveClear, OBSERVER_CHANNELS.fixStart, OBSERVER_CHANNELS.fixClarify, OBSERVER_CHANNELS.fixClear, OBSERVER_CHANNELS.explain, OBSERVER_CHANNELS.followup, OBSERVER_CHANNELS.cancelExplanation, OBSERVER_CHANNELS.clearExplanation]) ipcMain.removeHandler(channel);
       ipcMain.removeHandler(OBSERVER_CHANNELS.prepare);
+      ipcMain.removeHandler(OBSERVER_CHANNELS.prepareStandaloneExplain);
       ipcMain.removeHandler(OBSERVER_CHANNELS.explainScopes);
       ipcMain.removeHandler(OBSERVER_CHANNELS.ask);
       ipcMain.removeHandler(OBSERVER_CHANNELS.outcome);
@@ -173,7 +187,7 @@ export function registerObserverIpc(
 export class ObserverContextController {
   private generation = 0;
   private workspace: { rootPath: string; webContentsId: number } | null = null;
-  private prepared: ProjectContextPackage | null = null;
+  private prepared: ExplainContextPackage | null = null;
   private improvePrepared: {content:string;request:ObserverRequest} | null = null;
   private fixPrepared: {content:string;request:ObserverRequest} | null = null;
   readonly engine = new ProjectContextEngine();
@@ -217,6 +231,15 @@ export class ObserverContextController {
     this.fixPrepared = request.seed.mode === 'fix_error' ? {content:request.seed.content,request:structuredClone(result)} : null;
     return result;
   }
+  async prepareStandalone(webContentsId: number, request: import("../shared/observer").StandaloneExplainPrepareRequest): Promise<StandaloneExplainRequest> {
+    if (!this.workspace || this.workspace.webContentsId !== webContentsId) throw new Error("Open a workspace before asking Observer.");
+    const generation = this.generation, traceId = randomUUID();
+    const contextPackage = buildStandaloneExplainContext({ text: request.text, maximumTotalCharacters: Math.min(observerInputBudget(request.provider, request.maximumTotalCharacters), EXPLANATION_LIMITS.contextCharacters), maximumCharactersPerFile: request.maximumCharactersPerFile });
+    const budget = explanationBudget(contextPackage, undefined, request.provider, request.model); if (budget.error) throw new Error(budget.error);
+    if (generation !== this.generation) throw new Error("Explain context changed while preparing. Preview again.");
+    this.prepared = contextPackage; this.improvePrepared = null; this.fixPrepared = null;
+    return { traceId, provider: request.provider, ...(request.model ? { model: request.model } : {}), storeHistory: false, mode: "explain", kind: "code", contextPackage };
+  }
   authorizeImprove(webContentsId:number,request:ObserverRequest):string|false {
     const prepared=this.improvePrepared;
     if(!prepared || !request.contextPackage || !this.authorize(webContentsId,request.contextPackage) || JSON.stringify(request.improveCode)!==JSON.stringify(prepared.request.improveCode) || JSON.stringify(request.editBase)!==JSON.stringify(prepared.request.editBase))return false;
@@ -227,8 +250,12 @@ export class ObserverContextController {
     if(!prepared || !request.contextPackage || !this.authorize(webContentsId,request.contextPackage) || JSON.stringify(request.fixCode)!==JSON.stringify(prepared.request.fixCode) || JSON.stringify(request.editBase)!==JSON.stringify(prepared.request.editBase))return false;
     return prepared.content;
   }
-  authorize(webContentsId: number, candidate: ProjectContextPackage): boolean {
+  authorize(webContentsId: number, candidate: ExplainContextPackage): boolean {
     if (!this.workspace || this.workspace.webContentsId !== webContentsId || !this.prepared) return false;
+    if (isStandaloneExplainContext(candidate) || isStandaloneExplainContext(this.prepared)) {
+      // Typed text is bound to exactly what was previewed: same package, byte for byte.
+      return isStandaloneExplainContext(candidate) && isStandaloneExplainContext(this.prepared) && JSON.stringify(candidate) === JSON.stringify(this.prepared);
+    }
     if (candidate.version !== this.prepared.version || candidate.activeFile.relativePath !== this.prepared.activeFile.relativePath || candidate.intent.mode !== this.prepared.intent.mode || candidate.intent.instruction !== this.prepared.intent.instruction) return false;
     if(candidate.intent.mode === 'explain' && (JSON.stringify(candidate.limits)!==JSON.stringify(this.prepared.limits) || JSON.stringify(candidate.cursor)!==JSON.stringify(this.prepared.cursor) || JSON.stringify(candidate.activeFile)!==JSON.stringify(this.prepared.activeFile))) return false;
     const prepared = new Map(this.prepared.items.map((item) => [item.id, item]));

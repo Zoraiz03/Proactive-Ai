@@ -51,6 +51,7 @@ import {
   type ObserverMode,
   type ObserverProvider,
   type ObserverRequest,
+  type ExplainRequest,
   type ObserverPrepareRequest,
   type ObserverSuggestion,
 } from "../../shared/observer";
@@ -67,6 +68,9 @@ import GitDiffViewer from "./GitDiffViewer";
 import ContextPreview from "./ContextPreview";
 import { explanationPreviewMatches } from "../../shared/explanation";
 import ExplainScopePicker from "./ExplainScopePicker";
+import { useExplainFunctionScope } from "./useExplainFunctionScope";
+import { resolveExplainInput, explainCodeLimit, type ExplainScopeChoice } from "../../shared/explain-input";
+import { isStandaloneExplainContext } from "../../shared/project-context";
 import ObserverEditReview, { type ObserverEditReviewState } from "./ObserverEditReview";
 import { MultiFileAppliedSummary, MultiFileChangeReview, MultiFilePlanReview } from "./MultiFileChangeWorkspace";
 import { sha256Text, validateAndBuildProposedEdit } from "../../shared/ai-edit";
@@ -659,7 +663,7 @@ export default function App({ user, onSignOut }: AppProps) {
   const [observerProvider, setObserverProvider] = useState<ObserverProvider>("gemini");
   const [observerStatus, setObserverStatus] = useState<ObserverStatus>("idle");
   const [explainQuestion, setExplainQuestion] = useState("");
-  const [explainScope, setExplainScope] = useState<"selection" | "function" | "file">("function");
+  const [explainScope, setExplainScope] = useState<ExplainScopeChoice>("auto");
   useEffect(() => {
     if (openedWorkspace?.workspaceId) void window.engine.openMemory({ workspaceId: openedWorkspace.workspaceId });
   }, [openedWorkspace?.workspaceId]);
@@ -679,6 +683,7 @@ export default function App({ user, onSignOut }: AppProps) {
   const [fixVerification,setFixVerification] = useState("Unverified: no run performed for this applied change.");
   const explanationPreparing = useRef(false);
   const explanationPreviewSource = useRef<{ path: string; content: string } | null>(null);
+  const standalonePreviewText = useRef<string | null>(null);
   const lastLiveEdit = useRef<{ path: string; content: string } | null>(null);
   const [liveState, setLiveState] = useState<LiveState>({ ...LIVE_OFF });
   const [automaticRunState, setAutomaticRunState] = useState<AutomaticRunState>({ ...AUTOMATIC_RUN_OFF });
@@ -715,7 +720,7 @@ export default function App({ user, onSignOut }: AppProps) {
   const [gitRefreshToken, setGitRefreshToken] = useState(0);
   const [gitDiff, setGitDiff] = useState<{ status: "loading"; file: GitChangedFile } | { status: "error"; file: GitChangedFile; message: string } | { status: "ready"; value: GitDiffSnapshot } | null>(null);
   const [explorerRevealRequest, setExplorerRevealRequest] = useState<{ relativePath: string; token: number } | null>(null);
-  const [contextPreviewRequest, setContextPreviewRequest] = useState<ObserverRequest | null>(null);
+  const [contextPreviewRequest, setContextPreviewRequest] = useState<ExplainRequest | null>(null);
   const [contextTrayItems, setContextTrayItems] = useState<ContextTrayItem[]>([]);
   const [webContextStatus, setWebContextStatus] = useState<WebContextBridgeStatus>({ available: false, enabled: false, paired: false, connected: false, pairingCode: null, pairingExpiresAt: null, pairedDevice: null, port: null, message: "Chrome bridge is starting…" });
   const [incomingWebContext, setIncomingWebContext] = useState<IncomingWebContext | null>(null);
@@ -946,6 +951,20 @@ export default function App({ user, onSignOut }: AppProps) {
     mutedProjects: localSettings.proactiveMutedProjects,
   }), [localSettings, automaticRunState.enabled]);
 
+  const explainFileEligible = Boolean(syncedSettings.observerEnabled && activeTab && !activeIsMarkdown && activeTab.availability === "available" && !activeTab.externalConflict && !isExcludedFromAiContext(activeTab.file.relativePath, localSettings.aiContextExclusions));
+  const explainDetectionRequest = useMemo<ObserverPrepareRequest | null>(() => {
+    if (activeObserverMode !== "explain" || !explainFileEligible || !activeTab) return null;
+    return { provider: observerProvider, storeHistory: false, seed: { mode: "explain", kind: "code", activeRelativePath: activeTab.file.relativePath, fileName: activeTab.file.name, language: monacoLanguageForFile(activeTab.file.name), content: activeTab.draft, cursorLine: observerSnapshot?.relativePath === activeTab.file.relativePath ? observerSnapshot.cursorLine : 1, cursorColumn: observerSnapshot?.relativePath === activeTab.file.relativePath ? observerSnapshot.cursorColumn : 1, explainScope: "function", exclusions: localSettings.aiContextExclusions, maximumTotalCharacters: syncedSettings.maximumContextChars, maximumRelatedFiles: localSettings.contextMaximumRelatedFiles, maximumCharactersPerFile: localSettings.explainMaximumCodeCharacters } };
+  }, [activeObserverMode, activeTab, explainFileEligible, localSettings.aiContextExclusions, localSettings.contextMaximumRelatedFiles, localSettings.explainMaximumCodeCharacters, observerProvider, observerSnapshot, syncedSettings.maximumContextChars]);
+  const explainFunctionScope = useExplainFunctionScope(explainDetectionRequest);
+  const explainSelection = explainFileEligible && activeTab && observerSnapshot?.relativePath === activeTab.file.relativePath && observerSnapshot.selectedCode ? observerSnapshot : null;
+  const explainInput = useMemo(() => resolveExplainInput({
+    choice: explainScope, text: explainQuestion, configuredCodeLimit: localSettings.explainMaximumCodeCharacters,
+    file: explainFileEligible && activeTab ? { relativePath: activeTab.file.relativePath, characters: activeTab.draft.length, hasContent: activeTab.draft.trim().length > 0 } : null,
+    selection: explainSelection ? { characters: explainSelection.selectedCode!.length, lineStart: explainSelection.selectedLineStart, lineEnd: explainSelection.selectedLineEnd } : null,
+    functionScope: explainFunctionScope,
+  }), [activeTab, explainFileEligible, explainFunctionScope, explainQuestion, explainScope, explainSelection, localSettings.explainMaximumCodeCharacters]);
+
   const observerRequest = useMemo<ObserverPrepareRequest | null>(() => {
     if (!syncedSettings.observerEnabled || !activeTab || activeTab.availability !== "available" || activeTab.externalConflict || isExcludedFromAiContext(activeTab.file.relativePath, localSettings.aiContextExclusions)) return null;
     const snapshot = observerSnapshot?.relativePath === activeTab.file.relativePath
@@ -984,14 +1003,14 @@ export default function App({ user, onSignOut }: AppProps) {
         maximumTotalCharacters: syncedSettings.maximumContextChars,
         maximumRelatedFiles: localSettings.contextMaximumRelatedFiles,
         maximumCharactersPerFile: activeObserverMode === "explain" ? localSettings.explainMaximumCodeCharacters : localSettings.contextMaximumFileCharacters,
-        ...(activeObserverMode === "explain" ? {explainScope} : {}),
-        ...(activeObserverMode === "explain" && explainQuestion.trim() ? { userRequest: explainQuestion.trim() } : {}),
+        ...(activeObserverMode === "explain" ? { explainScope: explainInput.scope === "selection" || explainInput.scope === "function" || explainInput.scope === "file" ? explainInput.scope : "file" } : {}),
+        ...(activeObserverMode === "explain" && explainInput.scope !== "text" && explainQuestion.trim() && explainQuestion.trim().length <= 500 ? { userRequest: explainQuestion.trim() } : {}),
         ...(activeObserverMode === "plan_multi_file" ? { userRequest: multiFileDescription.trim() } : {}),
         ...(contextTrayItems.length && !["explain","fix_error","improve_code"].includes(activeObserverMode) ? { trayItems: contextTrayItems } : {}),
       },
     };
-  }, [explainScope, localSettings.explainMaximumCodeCharacters, improveGoal,improveInstruction,improveFullFile,fixProblem, fixDiagnostics, explainQuestion, activeIsMarkdown, activeObserverMode, activeTab, contextTrayItems, localSettings.aiContextExclusions, localSettings.contextMaximumFileCharacters, localSettings.contextMaximumRelatedFiles, multiFileDescription, observerProvider, observerSnapshot, runOutput, syncedSettings.includeDiagnostics, syncedSettings.includeTerminalError, syncedSettings.maximumContextChars, syncedSettings.observerEnabled, syncedSettings.preferredModel, syncedSettings.preferredProvider, syncedSettings.storeSuggestionHistory]);
-  const currentContextSummary = observerRequest ? activeObserverMode === "improve_code" ? "Improve Code: selection, otherwise current function; file scope only with explicit approval. Exact scope appears in Context Preview." : activeObserverMode === "fix_error" ? observerRequest.seed.selectedCode ? "Fix Code: selected code with bounded surrounding context; edits stay inside the selection." : `Fix Code: entire active file (${activeTab?.draft.length.toLocaleString()} characters), including unsaved content. No silent truncation.` : "A focused project context package will be previewed before sending." : null;
+  }, [explainInput.scope, localSettings.explainMaximumCodeCharacters, improveGoal,improveInstruction,improveFullFile,fixProblem, fixDiagnostics, explainQuestion, activeIsMarkdown, activeObserverMode, activeTab, contextTrayItems, localSettings.aiContextExclusions, localSettings.contextMaximumFileCharacters, localSettings.contextMaximumRelatedFiles, multiFileDescription, observerProvider, observerSnapshot, runOutput, syncedSettings.includeDiagnostics, syncedSettings.includeTerminalError, syncedSettings.maximumContextChars, syncedSettings.observerEnabled, syncedSettings.preferredModel, syncedSettings.preferredProvider, syncedSettings.storeSuggestionHistory]);
+  const currentContextSummary = activeObserverMode === "explain" ? explainInput.summary : observerRequest ? activeObserverMode === "improve_code" ? "Improve Code: selection, otherwise current function; file scope only with explicit approval. Exact scope appears in Context Preview." : activeObserverMode === "fix_error" ? observerRequest.seed.selectedCode ? "Fix Code: selected code with bounded surrounding context; edits stay inside the selection." : `Fix Code: entire active file (${activeTab?.draft.length.toLocaleString()} characters), including unsaved content. No silent truncation.` : "A focused project context package will be previewed before sending." : null;
 
   const attachTrayItem = useCallback(async (input: CreateContextTrayItemInput) => {
     try {
@@ -1782,7 +1801,19 @@ export default function App({ user, onSignOut }: AppProps) {
     appendOutput("The complete multi-file change set was rolled back.", "success");
   }, [activePath, appendOutput, multiFileBusy, observerProvider, openedWorkspace, recordMultiFileOutcome, syncedSettings.storeSuggestionHistory]);
 
-  const sendObserverRequest = useCallback(async (request: ObserverRequest) => {
+  const sendObserverRequest = useCallback(async (approvedRequest: ExplainRequest) => {
+    if (isStandaloneExplainContext(approvedRequest.contextPackage)) {
+      // Typed text: send exactly what was previewed, once, and never any file content.
+      if (observerRequestInFlight.current || observerSuggestion || observerEditReview) return;
+      const approved = approvedRequest.contextPackage.items.find((item) => item.type === "explain_input")?.content;
+      if (approved === undefined || approved !== standalonePreviewText.current) {
+        setContextPreviewRequest(null); setObserverStatus("error"); setObserverError("The text changed after preview. Ask Observer again to review it; nothing was sent."); return;
+      }
+      setContextPreviewRequest(null);
+      await explanation.start(approvedRequest, null);
+      return;
+    }
+    const request = approvedRequest as ObserverRequest;
     if (!activeTab || observerRequestInFlight.current || observerSuggestion || observerEditReview) return;
     if(request.improveCode){setContextPreviewRequest(null);setFixApplied(null);await improve.start(request,explanationPreviewSource.current?.content ?? activeTab.draft);return;}
     if (request.fixCode) {
@@ -1857,8 +1888,39 @@ export default function App({ user, onSignOut }: AppProps) {
     setObserverEditReview({ request, suggestion, originalContent: tab.draft, proposedContent: validated.ok ? validated.value.proposedContent : tab.draft, contextSummary: "Live Observer · bounded unsaved code · not tested", ...(!validated.ok ? { staleMessage: validated.message } : {}) });
   }, [liveState]);
 
+  // Why manual Explain can or cannot start right now; shown beside the control so a disabled button is never a mystery.
+  const explainAskReason = activeObserverMode !== "explain" ? "" :
+    !workspaceOpen ? "Open a workspace folder to ask Observer." :
+    !syncedSettings.observerEnabled ? "Observer is turned off in Privacy settings." :
+    improve.request || fix.request || explanation.request ? "A conversation is open. Clear it to start a new request." :
+    observerStatus !== "idle" ? "Observer is busy with another request." :
+    observerSuggestion || observerEditReview ? "Dismiss the current Observer result first." :
+    contextPreviewRequest ? "Finish or cancel the open Context Preview first." :
+    explainInput.problem ? explainInput.problem :
+    explainInput.scope !== "text" && !observerRequest ? "The active file is unavailable for AI context (excluded, unsaved conflict or not loaded). Type a question to ask without it." : "";
+  const askStandaloneExplain = useCallback(async () => {
+    window.liveObserver.cancel();
+    const text = explainQuestion;
+    if (!text.trim() || explainInput.overLimit || observerRequestInFlight.current || observerSuggestion || observerEditReview || explanationPreparing.current || explanation.request || fix.request || improve.request) return;
+    const token = explanation.epoch.current, fixToken = fix.epoch.current, improveToken = improve.epoch.current;
+    explanationPreviewSource.current = null; standalonePreviewText.current = text;
+    setObserverStatus("thinking"); setObserverError(null);
+    explanationPreparing.current = true;
+    let prepared;
+    try {
+      prepared = await window.observer.prepareStandaloneExplain({ provider: observerProvider, ...(observerProvider === syncedSettings.preferredProvider ? { model: syncedSettings.preferredModel } : {}), storeHistory: false, text, maximumTotalCharacters: syncedSettings.maximumContextChars, maximumCharactersPerFile: explainCodeLimit(localSettings.explainMaximumCodeCharacters) });
+    } catch { prepared = { ok: false as const, error: "Context preview failed. Try again." }; }
+    finally { explanationPreparing.current = false; }
+    if (token !== explanation.epoch.current || fixToken !== fix.epoch.current || improveToken !== improve.epoch.current) return;
+    if (!prepared.ok) { standalonePreviewText.current = null; setObserverStatus("error"); setObserverError(prepared.error); appendOutput(`Observer: ${prepared.error}`, "error"); return; }
+    setObserverStatus("idle"); setMultiFilePreviewPhase(null);
+    setContextPreviewRequest(prepared.value);
+  }, [appendOutput, explainInput.overLimit, explainQuestion, explanation, fix, improve, localSettings.explainMaximumCodeCharacters, observerEditReview, observerProvider, observerSuggestion, syncedSettings.maximumContextChars, syncedSettings.preferredModel, syncedSettings.preferredProvider]);
+
   const askObserver = useCallback(async (refreshExplanation = false) => {
     window.liveObserver.cancel();
+    if (activeObserverMode === "explain" && explainInput.scope === "text" && !refreshExplanation) { await askStandaloneExplain(); return; }
+    if (activeObserverMode === "explain" && explainInput.problem && !refreshExplanation) return;
     if (!observerRequest || !activeTab || observerRequestInFlight.current || observerSuggestion || observerEditReview) return;
     if (explanationPreparing.current || ((explanation.request || fix.request || improve.request) && !refreshExplanation)) return;
     if (refreshExplanation) { explanation.clear(); fix.clear(); improve.clear(); }
@@ -1876,7 +1938,7 @@ export default function App({ user, onSignOut }: AppProps) {
     setObserverStatus("idle");
     setMultiFilePreviewPhase(prepared.value.mode === "plan_multi_file" ? "plan" : null);
     setContextPreviewRequest(prepared.value);
-  }, [activeTab, appendOutput, improve, fix, explanation, observerEditReview, observerRequest, observerSuggestion]);
+  }, [activeObserverMode, activeTab, appendOutput, askStandaloneExplain, explainInput.scope, improve, fix, explanation, observerEditReview, observerRequest, observerSuggestion]);
 
   const reviewFixCorrection = useCallback(async () => {
     const result=fix.result;if(!result?.suggestion.edit||!result.request.editBase||fix.stale)return;
@@ -2121,13 +2183,13 @@ export default function App({ user, onSignOut }: AppProps) {
     const handleObserverShortcut = (event: KeyboardEvent) => {
       if (!isObserverAskShortcut(event)) return;
       event.preventDefault();
-      if (observerRequest && observerStatus !== "thinking" && !observerSuggestion && !observerEditReview && !contextPreviewRequest) {
+      if ((activeObserverMode === "explain" ? !explainAskReason : Boolean(observerRequest)) && observerStatus !== "thinking" && !observerSuggestion && !observerEditReview && !contextPreviewRequest) {
         void askObserver();
       }
     };
     window.addEventListener("keydown", handleObserverShortcut, { capture: true });
     return () => window.removeEventListener("keydown", handleObserverShortcut, { capture: true });
-  }, [askObserver, contextPreviewRequest, observerEditReview, observerRequest, observerStatus, observerSuggestion]);
+  }, [activeObserverMode, askObserver, contextPreviewRequest, explainAskReason, observerEditReview, observerRequest, observerStatus, observerSuggestion]);
 
   useEffect(() => {
     if (!contextPreviewRequest) return;
@@ -2454,7 +2516,7 @@ export default function App({ user, onSignOut }: AppProps) {
     runActive: runOutput?.status === "running",
     terminalActive: terminalState.active,
     terminalCreating: terminalState.creating,
-    observerCanAsk: Boolean(observerRequest) && observerStatus === "idle" && !observerSuggestion && !observerEditReview && !contextPreviewRequest,
+    observerCanAsk: (activeObserverMode === "explain" ? !explainAskReason : Boolean(observerRequest)) && observerStatus === "idle" && !observerSuggestion && !observerEditReview && !contextPreviewRequest,
     multiFileUndoAvailable: Boolean(multiFileApplied),
     markdownActive: activeIsMarkdown,
     welcomeOpen: !workspaceOpen,
@@ -2879,11 +2941,14 @@ export default function App({ user, onSignOut }: AppProps) {
               onRefresh={!observerEditReview && activeObserverMode==='fix_error' && activePath===fix.request.editBase?.targetRelativePath ? ()=>void askObserver(true):undefined}
               onReview={()=>void reviewFixCorrection()} />}
             fixVerificationCard={fixApplied && <section className="observer-suggestion explanation-conversation" aria-label="Fix Code verification"><strong>Applied {fixApplied.action ?? "Fix Code"} change · unverified</strong><p>{fixVerification}</p><small>Only this source version is associated with a run; dependencies and other behavior are not proven correct.</small><div className="observer-actions">{activePath===fixApplied.path && activeTab && runSupport(activeTab.file.name)==='supported' && <button disabled={runOutput?.status==='running'} onClick={()=>void runCurrentFile(fixApplied.hash)}>Run again</button>}<button disabled={activePath!==fixApplied.path} onClick={()=>void undoObserverChange()}>Undo {fixApplied.action ?? "Fix Code"} change</button><button onClick={()=>setFixApplied(null)}>Dismiss verification</button></div></section>}
-            explainScopeControl={<ExplainScopePicker request={observerRequest} value={explainScope} onChange={setExplainScope} disabled={observerStatus === "thinking" || Boolean(explanation.request || contextPreviewRequest)} />}
+            explainScopeControl={<ExplainScopePicker resolution={explainInput} value={explainScope} onChange={setExplainScope} disabled={observerStatus === "thinking" || Boolean(explanation.request || contextPreviewRequest)} />}
+            explainTextLimit={explainInput.textLimit}
+            explainOverLimit={explainInput.overLimit}
+            askDisabledReason={explainAskReason}
             explainQuestion={explainQuestion}
             onExplainQuestionChange={setExplainQuestion}
             explanationCard={explanation.request && <ExplanationConversation request={explanation.request} result={explanation.result} busy={explanation.busy} error={explanation.error}
-              stale={!tabs.some(tab => tab.file.relativePath === explanation.snapshot?.path && tab.draft === explanation.snapshot.content && tab.availability === "available" && !tab.externalConflict)}
+              stale={explanation.snapshot ? !tabs.some(tab => tab.file.relativePath === explanation.snapshot?.path && tab.draft === explanation.snapshot.content && tab.availability === "available" && !tab.externalConflict) : false}
               onFollowup={explanation.followup} onClear={explanation.clear} onCancel={explanation.cancel}
               onRefresh={activePath === explanation.snapshot?.path && activeObserverMode === "explain" && observerRequest ? () => void askObserver(true) : undefined} />}
 
@@ -2898,7 +2963,7 @@ export default function App({ user, onSignOut }: AppProps) {
             suggestion={observerSuggestion}
             error={observerError}
             copyStatus={copyStatus}
-            canAsk={!improve.request && !fix.request && !explanation.request && syncedSettings.observerEnabled && Boolean(observerRequest) && observerStatus === "idle" && !observerSuggestion && !observerEditReview && !contextPreviewRequest}
+            canAsk={activeObserverMode === "explain" ? !explainAskReason : !improve.request && !fix.request && !explanation.request && syncedSettings.observerEnabled && Boolean(observerRequest) && observerStatus === "idle" && !observerSuggestion && !observerEditReview && !contextPreviewRequest}
             onModeChange={(mode) => {
               setObserverMode(mode);
               if (observerStatus === "error") dismissObserver();
@@ -3042,8 +3107,8 @@ export default function App({ user, onSignOut }: AppProps) {
         onChange={setContextPreviewRequest}
         onCancel={() => { const event = pendingProactiveFeedbackRef.current; pendingProactiveFeedbackRef.current = null; if (event) queueUsefulnessPrompt(event); setContextPreviewRequest(null); setMultiFilePreviewPhase(null); }}
         onSend={() => {
-          if (multiFilePreviewPhase === "plan") void requestMultiFilePlan(contextPreviewRequest);
-          else if (multiFilePreviewPhase === "generate") void generateMultiFileChangeSet(contextPreviewRequest);
+          if (multiFilePreviewPhase === "plan" && !isStandaloneExplainContext(contextPreviewRequest.contextPackage)) void requestMultiFilePlan(contextPreviewRequest as ObserverRequest);
+          else if (multiFilePreviewPhase === "generate" && !isStandaloneExplainContext(contextPreviewRequest.contextPackage)) void generateMultiFileChangeSet(contextPreviewRequest as ObserverRequest);
           else void sendObserverRequest(contextPreviewRequest);
         }}
       />}

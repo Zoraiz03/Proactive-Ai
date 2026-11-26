@@ -1,12 +1,12 @@
 import { explanationBudget, estimateExplainTokens } from "../../shared/explanation-budget";
 import { explanationScope } from "../../shared/explanation";
 import {improveScopeLabel} from "../../shared/improve-code";
-import type { ObserverRequest } from "../../shared/observer";
-import { removeOptionalContextItem } from "../../shared/project-context";
+import type { ExplainRequest, ObserverRequest } from "../../shared/observer";
+import { isStandaloneExplainContext, removeOptionalContextItem } from "../../shared/project-context";
 
 interface Props {
-  request: ObserverRequest;
-  onChange: (request: ObserverRequest) => void;
+  request: ExplainRequest;
+  onChange: (request: ExplainRequest) => void;
   onCancel: () => void;
   onSend: () => void;
 }
@@ -16,6 +16,7 @@ const itemLabel = (value: string) => value.replaceAll("_", " ").replace(/^./, (l
 export default function ContextPreview({ request, onChange, onCancel, onSend }: Props) {
   const context = request.contextPackage;
   if (!context) return null;
+  const standalone = isStandaloneExplainContext(context);
   const explain=request.mode === "explain" && request.kind === "code" && !request.automaticRun && !request.liveObserver;
   const budget=explain?explanationBudget(context,undefined,request.provider,request.model):null;
   const unresolved = context.items.filter((item) => item.staleState === "stale" || item.staleState === "unavailable");
@@ -36,14 +37,15 @@ export default function ContextPreview({ request, onChange, onCancel, onSend }: 
           <span><strong>~{context.estimatedTokens.toLocaleString()}</strong> tokens</span>
         </div>
       </div>
+      {standalone && <p className="context-preview-standalone" role="note"><strong>Typed text only.</strong> The text below is sent exactly as shown. No file, selection or cursor position is included, and open files contribute nothing.</p>}
       <div className="context-preview-items">
         {context.items.map((item) => <article key={item.id} className="context-item">
           <div className="context-item-heading">
             <div className="context-item-title">
-              <strong>{item.title ?? itemLabel(item.type)}</strong>
-              <div className="context-item-source"><code>{item.source.sourceUrl ?? item.source.relativePath ?? "User action"}{item.source.lineStart ? `:${item.source.lineStart}${item.source.lineEnd && item.source.lineEnd !== item.source.lineStart ? `–${item.source.lineEnd}` : ""}` : ""}</code><span>{item.source.provenance.replaceAll("_", " ")}</span></div>
+              <strong>{item.title ?? (item.type === "explain_input" ? "Your text (sent exactly as typed)" : itemLabel(item.type))}</strong>
+              <div className="context-item-source"><code>{item.source.sourceUrl ?? item.source.relativePath ?? (item.type === "explain_input" ? "Typed in Observer" : "User action")}{item.source.lineStart ? `:${item.source.lineStart}${item.source.lineEnd && item.source.lineEnd !== item.source.lineStart ? `–${item.source.lineEnd}` : ""}` : ""}</code><span>{item.source.provenance.replaceAll("_", " ")}</span></div>
             </div>
-            <div className="context-item-badges"><span>{item.attachmentProvenance === "user_attached" ? "Manually attached" : "Automatic"}</span><span>Priority {item.priority}</span>{item.optional && <button type="button" onClick={() => onChange({ ...request, contextPackage: removeOptionalContextItem(context, item.id) })}>Remove</button>}</div>
+            <div className="context-item-badges"><span>{item.attachmentProvenance === "user_attached" ? "Manually attached" : "Automatic"}</span><span>Priority {item.priority}</span>{item.optional && <button type="button" onClick={() => onChange({ ...request, contextPackage: removeOptionalContextItem(context as Parameters<typeof removeOptionalContextItem>[0], item.id) } as ObserverRequest)}>Remove</button>}</div>
           </div>
           <p className="context-item-reason">{item.reason}</p>
           <div className="context-item-flags"><span>{item.estimatedCharacters.toLocaleString()} chars · ~{item.estimatedTokens} tokens</span>{item.truncated && <span>Truncated</span>}{item.redacted && <span className="redacted">Secrets redacted</span>}{item.staleState === "stale" && <span className="redacted">Stale — resolve in Context Tray</span>}{item.staleState === "unavailable" && <span className="redacted">Unavailable — remove in Context Tray</span>}{item.staleState === "keep_original" && <span>Original snapshot kept</span>}{item.completeFile && <span>Complete file</span>}{!item.optional && <span>Required</span>}</div>

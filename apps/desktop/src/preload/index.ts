@@ -72,6 +72,8 @@ import {
   type ObserverBridge,
   type ObserverOutcomeRequest,
   type ObserverRequest,
+  type ExplainRequest,
+  type StandaloneExplainPrepareRequest,
   type ObserverPrepareRequest,
 } from "../shared/observer";
 import type { DocumentationDraftRequest } from "../shared/documentation-update";
@@ -200,7 +202,8 @@ const observerBridge: ObserverBridge = Object.freeze({
   fixStart: (id: string, request: ObserverRequest) => ipcRenderer.invoke(OBSERVER_CHANNELS.fixStart, id, request),
   fixClarify: (id: string, answer: string, hash: string) => ipcRenderer.invoke(OBSERVER_CHANNELS.fixClarify, id, answer, hash),
   fixClear: () => ipcRenderer.invoke(OBSERVER_CHANNELS.fixClear),
-  explain: (id: string, request: ObserverRequest) => ipcRenderer.invoke(OBSERVER_CHANNELS.explain, id, request),
+  prepareStandaloneExplain: (request: StandaloneExplainPrepareRequest) => ipcRenderer.invoke(OBSERVER_CHANNELS.prepareStandaloneExplain, request),
+  explain: (id: string, request: ExplainRequest) => ipcRenderer.invoke(OBSERVER_CHANNELS.explain, id, request),
   followup: (id: string, question: string) => ipcRenderer.invoke(OBSERVER_CHANNELS.followup, id, question),
   cancelExplanation: () => ipcRenderer.invoke(OBSERVER_CHANNELS.cancelExplanation),
   clearExplanation: () => ipcRenderer.invoke(OBSERVER_CHANNELS.clearExplanation),

@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import ts from "typescript";
 import { z } from "zod";
 import { buildPrompt, getSuggestion, ProviderError } from "../src/lib/server/providers.ts";
-import { ProjectContextSchema, formatUntrustedProjectContext, safeProjectContextMetadata } from "../src/lib/server/project-context.ts";
+import { ProjectContextSchema, StandaloneExplainContextSchema, formatUntrustedProjectContext, safeProjectContextMetadata } from "../src/lib/server/project-context.ts";
 import { EditBaseSchema } from "../src/lib/server/ai-edit.ts";
 import { buildAutomaticRunRequest } from "../apps/desktop/src/main/automatic-run.ts";
 
@@ -60,7 +60,7 @@ const requireStub = (name: string) => {
   if (name.endsWith("/service")) return { createServiceClient: () => { throw new Error("No real key access in tests"); } };
   if (name.endsWith("/crypto")) return { decrypt: () => { throw new Error("No key decryption in tests"); } };
   if (name.endsWith("/providers")) return { ProviderError, getSuggestion: async (...args: Parameters<typeof getSuggestion>) => { providerCalls++; return getSuggestion(...args); } };
-  if (name.endsWith("/project-context")) return { ProjectContextSchema, formatUntrustedProjectContext, safeProjectContextMetadata };
+  if (name.endsWith("/project-context")) return { ProjectContextSchema, StandaloneExplainContextSchema, formatUntrustedProjectContext, safeProjectContextMetadata };
   if (name.endsWith("/ai-edit")) return { EditBaseSchema };
   throw new Error(`Unexpected test dependency: ${name}`);
 };
@@ -212,4 +212,41 @@ console.log("settings availability regression harness: all assertions passed");
  for(const bad of [{...input,improveCode:undefined},{...input,storeHistory:true},{...input,mode:'fix_error'},{...input,liveObserver:true},{...input,improveCode:{...input.improveCode,goal:'invented'}},{...input,improveCode:{...input.improveCode,clarifications:[{question:'What?',answer:'password="fixture-sensitive-value"'}]}},{...input,contextPackage:{...contextPackage,items:contextPackage.items.map(i=>i.source.relativePath?{...i,source:{...i.source,relativePath:'other.js'}}:i)}}])assert.equal((await send(bad)).status,400);
  authenticated=false;assert.equal((await send(input)).status,401);authenticated=true;assert.equal(historyCalls,before);
  console.log('Improve Code route: goal/scope/authentication, clarification, no transcript writes, privacy and action isolation passed');
+}
+
+// Typed/pasted-text Explain through the real route: validated, never stored, rejects file-derived content.
+{
+  const { standaloneExplainPackage } = await import("../apps/desktop/src/shared/observer.ts");
+  authenticated = true; historyMode = "forbid";
+  const limits = { maximumTotalCharacters: 9000, maximumCharactersPerFile: 6000 };
+  const typed = (text: string, extra: Record<string, unknown> = {}) => ({ client: "desktop", provider: "demo", storeHistory: false, mode: "explain", kind: "code", contextPackage: standaloneExplainPackage(text, limits), explanation: { question: "Answer the user's message, or explain the text they supplied.", messages: [] }, ...extra });
+  const before = providerCalls;
+  const ok = await send(typed("What does A or B mean?"));
+  assert.equal(ok.status, 200); assert.equal(providerCalls, before + 1);
+  assert.match((await ok.json()).suggestion.explanation, /Demo only/);
+  const pasted = await send(typed("const x = 1;\n".repeat(120)));
+  assert.equal(pasted.status, 200, "a snippet over 500 characters is accepted within the Explain budget");
+  const callsAfterValid = providerCalls;
+  const good = typed("hello") as { contextPackage: ReturnType<typeof standaloneExplainPackage> };
+  const mutate = (change: (value: Record<string, any>) => void) => { const copy = JSON.parse(JSON.stringify(typed("hello"))); change(copy); return copy; };
+  for (const invalid of [
+    mutate((v) => { v.fileName = "main.py"; }),
+    mutate((v) => { v.cursorLine = 1; }),
+    mutate((v) => { v.editBase = {}; }),
+    mutate((v) => { v.storeHistory = true; }),
+    mutate((v) => { v.contextPackage.activeFile = { relativePath: "a.py", fileName: "a.py", language: "python", kind: "code" }; }),
+    mutate((v) => { v.contextPackage.cursor = { line: 1, column: 1 }; }),
+    mutate((v) => { v.contextPackage.items[1].type = "selected_code"; }),
+    mutate((v) => { v.contextPackage.items[1].source = { provenance: "user", relativePath: "secret.py" }; }),
+    mutate((v) => { v.contextPackage.items.push({ ...v.contextPackage.items[1], id: "extra", type: "related_file" }); }),
+    mutate((v) => { delete v.explanation; }),
+    mutate((v) => { v.mode = "fix_error"; }),
+    mutate((v) => { v.contextPackage.items[1].content = 'password = "hunter2hunter2hunter2"'; }),
+  ]) assert.equal((await send(invalid)).status, 400);
+  assert.equal(providerCalls, callsAfterValid, "rejected typed-text requests never reach a provider");
+  assert.equal(good.contextPackage.standalone, true);
+  // File-based Explain still requires its file metadata and rejects typed-text items.
+  for (const invalid of [{ ...body, fileName: undefined }, { ...body, cursorLine: undefined }, { ...body, language: undefined }, { ...body, contextPackage: { ...context, activeFile: undefined } }, { ...body, contextPackage: { ...context, cursor: undefined } }, { ...body, contextPackage: { ...context, standalone: true } }, { ...body, contextPackage: { ...context, items: [...context.items.slice(0, 2), { ...context.items[2], type: "explain_input" }] } }]) assert.equal((await send(invalid)).status, 400);
+  assert.equal(providerCalls, callsAfterValid, "file-based requests missing file metadata never reach a provider");
+  console.log("typed-text Explain route: validation, no history, file-derived rejection passed (mocked provider)");
 }

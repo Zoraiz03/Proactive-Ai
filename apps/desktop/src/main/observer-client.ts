@@ -8,6 +8,7 @@ import {
   type ObserverAskResult,
   type ObserverOutcomeRequest,
   type ObserverRequest,
+  type ExplainRequest,
   type ObserverSuggestion,
 } from "../shared/observer.ts";
 import { parseStructuredObserverEdit } from "../shared/ai-edit.ts";
@@ -77,7 +78,7 @@ export class ObserverApiClient {
     return this.baseUrl !== null;
   }
 
-  async ask(request: ObserverRequest, signal?: AbortSignal): Promise<IpcResult<ObserverAskResult>> {
+  async ask(request: ExplainRequest, signal?: AbortSignal): Promise<IpcResult<ObserverAskResult>> {
     if (!this.baseUrl) return { ok: false, error: "Observer backend is not configured." };
     const accessToken = await this.getAccessToken().catch(() => null);
     if (!accessToken) return { ok: false, error: "Sign in before asking Observer." };

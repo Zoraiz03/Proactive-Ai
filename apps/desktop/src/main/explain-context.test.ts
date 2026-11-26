@@ -8,7 +8,7 @@ import { ProjectContextEngine } from './project-context.ts';
 import { ExplanationSession, type ExplanationPolicy } from './explanation-session.ts';
 import { explanationBudget, estimateExplainTokens, EXPLAIN_MODELS } from '../shared/explanation-budget.ts';
 import { normalizeLocalSettings } from '../shared/settings.ts';
-import { validateObserverPrepareRequest, validateObserverRequest, type ObserverRequest } from '../shared/observer.ts';
+import { validateObserverPrepareRequest, validateObserverRequest, type ObserverRequest, type ExplainRequest } from '../shared/observer.ts';
 import type { ProjectContextSeed } from '../shared/project-context.ts';
 import { getSuggestion, type SuggestContext } from '../../../../src/lib/server/providers.ts';
 const fixture=(size:number)=>{
@@ -30,7 +30,7 @@ test('7999/8000/8001/12000/20001: preparation, session and provider agree withou
    let calls=0,consents=0;
    const session=new ExplanationSession({policy:async()=>({...policy,explainMaximumCodeCharacters:maximum}),confirm:async()=>{consents++;return true;},ask:async(sent)=>{
     calls++;assert.deepEqual(sent.contextPackage,prepared.contextPackage);assert.ok(validateObserverRequest(sent));
-    const ctx:SuggestContext={fileName:sent.fileName,kind:'code',content:'',context:{mode:'explain'},projectContext:sent.contextPackage,explanation:sent.explanation};
+    const ctx:SuggestContext={fileName:sent.fileName!,kind:'code',content:'',context:{mode:'explain'},projectContext:sent.contextPackage as SuggestContext['projectContext'],explanation:sent.explanation};
     const suggestion=await getSuggestion('demo',null,ctx);return {ok:true,value:{provider:'demo',suggestion}};
    }});
    const result=await session.start('boundary',prepared);assert.equal(result.ok,true,JSON.stringify(result));assert.equal(calls,1);assert.equal(consents,1);
@@ -110,7 +110,7 @@ test('retired configured alias is rejected before a provider call; no silent mod
 
 test('history is bounded by shared token reserve as well as character and message limits',async()=>{
  const prepared=request(seed(fixture(12000),{maximumCharactersPerFile:20000,maximumTotalCharacters:50000}));
- const sent:ObserverRequest[]=[];
+ const sent:ExplainRequest[]=[];
  const session=new ExplanationSession({policy:async()=>({...policy,maximumCharacters:50000,explainMaximumCodeCharacters:20000,confirmCompleteFile:false}),confirm:async()=>true,ask:async(value)=>{sent.push(value);return {ok:true,value:{provider:'demo',suggestion:{explanation:sent.length===1?'中'.repeat(20000):'Mock answer.',snippet:'',reason:'Mock'}}};}});
  assert.equal((await session.start('history',prepared)).ok,true);
  const result=await session.send('history','Why?');assert.equal(result.ok,true);

@@ -9,7 +9,7 @@ import { authenticateApiRequest } from "@/lib/supabase/request-auth";
 import { createServiceClient } from "@/lib/supabase/service";
 import { decrypt } from "@/lib/server/crypto";
 import { getSuggestion, ProviderError, Provider } from "@/lib/server/providers";
-import { ProjectContextSchema, formatUntrustedProjectContext, safeProjectContextMetadata } from "@/lib/server/project-context";
+import { ProjectContextSchema, StandaloneExplainContextSchema, formatUntrustedProjectContext, safeProjectContextMetadata } from "@/lib/server/project-context";
 import { EditBaseSchema } from "@/lib/server/ai-edit";
 
 const ProviderSchema = z.enum(["gemini", "deepseek", "openai", "anthropic", "demo"]);
@@ -136,7 +136,29 @@ const DesktopBody = z.object({
   }
 });
 
-const Body = z.union([DesktopBody, WebBody]);
+// Explain-only variant: typed or pasted text. It cannot carry file metadata, a cursor, a selection or an edit base.
+const StandaloneExplainBody = z.object({
+  client: z.literal("desktop"),
+  traceId: z.string().regex(/^[a-f0-9-]{36}$/).optional(),
+  provider: ProviderSchema,
+  model: z.string().min(1).max(100).optional(),
+  storeHistory: z.literal(false),
+  mode: z.literal("explain"),
+  kind: z.literal("code"),
+  explanation: z.custom<import("../../../../apps/desktop/src/shared/explanation").ExplanationInput>(validExplanationInput),
+  contextPackage: StandaloneExplainContextSchema,
+}).strict().superRefine((body, context) => {
+  const package_ = body.contextPackage;
+  if (package_.totalCharacters > observerInputBudget(body.provider, package_.limits.maximumTotalCharacters) || package_.totalCharacters > EXPLANATION_LIMITS.contextCharacters ||
+    package_.totalCharacters + body.explanation.question.length + body.explanation.messages.reduce((n, m) => n + m.content.length, 0) > package_.limits.maximumTotalCharacters ||
+    /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|(?:api[_-]?key|password|access[_-]?token)\s*[:=]\s*["']?[A-Za-z0-9_./+\-=]{12,}/i.test(JSON.stringify(body.explanation))) context.addIssue({ code: z.ZodIssueCode.custom, message: "Invalid or unsafe explanation conversation." });
+  const budget = explanationBudget(package_, body.explanation, body.provider, body.model); if (budget.error) context.addIssue({ code: z.ZodIssueCode.custom, message: budget.error });
+  if (body.model && body.model !== ModelForProvider[body.provider]) context.addIssue({ code: z.ZodIssueCode.custom, message: "The requested model is not supported for this provider." });
+});
+type StandaloneExplainBodyType = z.infer<typeof StandaloneExplainBody>;
+const isStandaloneBody = (value: unknown): value is StandaloneExplainBodyType => Boolean(value && typeof value === "object" && (value as { contextPackage?: { standalone?: unknown } }).contextPackage?.standalone === true);
+
+const Body = z.union([DesktopBody, StandaloneExplainBody, WebBody]);
 
 const ENV_KEY: Record<Exclude<Provider, "demo">, string | undefined> = {
   gemini: process.env.GEMINI_API_KEY,
@@ -165,14 +187,15 @@ export async function POST(req: Request) {
   if (method === "bearer" && !("mode" in parsed.data)) {
     return NextResponse.json({ error: "Desktop requests require focused context." }, { status: 400 });
   }
-  const desktop = "mode" in parsed.data ? parsed.data : null;
+  const standalone = isStandaloneBody(parsed.data) ? parsed.data : null;
+  const desktop = !standalone && "mode" in parsed.data ? parsed.data as z.infer<typeof DesktopBody> : null;
   const web = "context" in parsed.data ? parsed.data : null;
   const desktopItem = (type: string) => desktop?.contextPackage.items.find((item) => item.type === type);
   const diagnosticItem = desktopItem("diagnostic");
   const provider = parsed.data.provider;
-  const fileName = parsed.data.fileName.split(/[\\/]/).at(-1) ?? "untitled";
+  const fileName = standalone ? "" : (parsed.data as { fileName: string }).fileName.split(/[\\/]/).at(-1) ?? "untitled";
   const kind = desktop?.kind ?? web?.kind ?? "code";
-  const context = desktop
+  const context = standalone ? { mode: "explain" as const, client: "desktop" as const } : desktop
     ? {
         selectedText: desktopItem("selected_code")?.content,
         cursorLine: desktop.cursorLine,
@@ -186,7 +209,7 @@ export async function POST(req: Request) {
         activeFileIncluded: desktop.contextPackage.containsCompleteFile,
       }
     : { ...web!.context, mode: "improve_code" as const, client: "web" as const };
-  const content = desktop
+  const content = standalone ? "" : desktop
     ? formatUntrustedProjectContext(desktop.contextPackage)
     : web!.content;
 
@@ -215,7 +238,7 @@ export async function POST(req: Request) {
     }
   }
 
-  observerTelemetry("backend_preparation", Date.now() - requestStartedAt, desktop?.contextPackage, traceId);
+  observerTelemetry("backend_preparation", Date.now() - requestStartedAt, desktop?.contextPackage ?? standalone?.contextPackage, traceId);
   try {
     const suggestion = await getSuggestion(provider, apiKey, {
       signal: req.signal,
@@ -226,10 +249,10 @@ export async function POST(req: Request) {
       context,
       ...(desktop?.improveCode ? {improveCode:desktop.improveCode} : {}),
       ...(desktop?.fixCode ? {fixCode: desktop.fixCode} : {}),
-      ...(desktop?.explanation ? { explanation: desktop.explanation } : {}),
+      ...(desktop?.explanation ? { explanation: desktop.explanation } : standalone ? { explanation: standalone.explanation } : {}),
       ...(desktop?.liveObserver ? { liveObserver: true } : {}),
       ...(desktop?.automaticRun ? { automaticRun: true } : {}),
-      ...(desktop ? { projectContext: desktop.contextPackage } : {}),
+      ...(desktop ? { projectContext: desktop.contextPackage } : standalone ? { standaloneContext: standalone.contextPackage } : {}),
       ...(desktop?.editBase ? { editBase: desktop.editBase } : {}),
     }, desktop?.model);
     if (!suggestion.explanation) {
@@ -238,7 +261,7 @@ export async function POST(req: Request) {
         { status: 502 }
       );
     }
-    if (desktop && !desktop.storeHistory) {
+    if (standalone || (desktop && !desktop.storeHistory)) {
       return NextResponse.json({ suggestion, provider });
     }
     // History is optional: a storage outage must not discard a paid-for answer.

@@ -21,7 +21,8 @@ export type ProjectContextItemType =
   | "selected_output"
   | "selected_markdown"
   | "markdown_section"
-  | "web_research";
+  | "web_research"
+  | "explain_input";
 
 export type ProjectContextProvenance =
   | "user"
@@ -83,6 +84,27 @@ export interface ProjectContextPackage {
   containsCompleteFile: boolean;
 }
 
+/**
+ * Explain-only variant for typed or pasted text. It deliberately has no active file, file name, language or cursor:
+ * the only content is the user's own text, exactly as previewed.
+ */
+export interface StandaloneExplainContext {
+  version: typeof PROJECT_CONTEXT_VERSION;
+  standalone: true;
+  intent: { mode: "explain"; instruction: string };
+  activeFile?: undefined;
+  cursor?: undefined;
+  items: ProjectContextItem[];
+  omitted: OmittedProjectContextItem[];
+  totalCharacters: number;
+  estimatedTokens: number;
+  limits: { maximumTotalCharacters: number; maximumRelatedFiles: number; maximumCharactersPerFile: number };
+  containsCompleteFile: false;
+}
+export type ExplainContextPackage = ProjectContextPackage | StandaloneExplainContext;
+export const isStandaloneExplainContext = (context: object | null | undefined): context is StandaloneExplainContext => (context as { standalone?: unknown } | null | undefined)?.standalone === true;
+export const STANDALONE_EXPLAIN_INSTRUCTION = "Answer the user's message, or explain the text they supplied.";
+
 export interface ProjectContextSeed {
   explainScope?: "selection" | "function" | "file";
   improveGoal?: import("./improve-code").ImprovementGoal;
@@ -138,6 +160,7 @@ export function removeOptionalContextItem(context: ProjectContextPackage, id: st
 export function validateProjectContextPackage(value: unknown): ProjectContextPackage | null {
   if (!value || typeof value !== "object") return null;
   const context = value as Partial<ProjectContextPackage>;
+  if ((context as { standalone?: unknown }).standalone !== undefined) return null;
   if (context.version !== PROJECT_CONTEXT_VERSION || !context.intent || !context.activeFile || !context.cursor || !context.limits || !Array.isArray(context.items) || !Array.isArray(context.omitted)) return null;
   if (typeof context.intent.instruction !== "string" || context.intent.instruction.length < 1 || context.intent.instruction.length > 500) return null;
   if (typeof context.activeFile.relativePath !== "string" || !context.activeFile.relativePath || context.activeFile.relativePath.length > 4096 || typeof context.activeFile.fileName !== "string" || typeof context.activeFile.language !== "string") return null;
@@ -148,6 +171,7 @@ export function validateProjectContextPackage(value: unknown): ProjectContextPac
   const ids = new Set<string>();
   let total = 0;
   for (const item of context.items) {
+    if (item?.type === "explain_input") return null;
     if (!item || typeof item !== "object" || typeof item.id !== "string" || !item.id || ids.has(item.id) || typeof item.content !== "string" || !item.content || item.content.length > OBSERVER_CONTEXT_CHARACTERS) return null;
     if (!Number.isInteger(item.priority) || item.priority < 1 || item.priority > 8 || typeof item.reason !== "string" || item.reason.length > 500) return null;
     if (item.estimatedCharacters !== item.content.length || item.estimatedTokens !== Math.ceil(item.content.length / 4)) return null;
@@ -164,4 +188,23 @@ export function validateProjectContextPackage(value: unknown): ProjectContextPac
   }
   if (total !== context.totalCharacters || context.totalCharacters > context.limits.maximumTotalCharacters || context.estimatedTokens !== Math.ceil(total / 4) || context.containsCompleteFile !== context.items.some((item) => item.completeFile)) return null;
   return context as ProjectContextPackage;
+}
+
+/** Strict validation of the standalone Explain variant: user text only, no file-derived item, no file metadata. */
+export function validateStandaloneExplainContext(value: unknown): StandaloneExplainContext | null {
+  if (!value || typeof value !== "object") return null;
+  const context = value as Partial<StandaloneExplainContext> & Record<string, unknown>;
+  const allowedKeys = ["version", "standalone", "intent", "items", "omitted", "totalCharacters", "estimatedTokens", "limits", "containsCompleteFile"];
+  if (Object.keys(context).some((key) => !allowedKeys.includes(key))) return null;
+  if (context.standalone !== true || context.version !== PROJECT_CONTEXT_VERSION || context.intent?.mode !== "explain" || context.intent.instruction !== STANDALONE_EXPLAIN_INSTRUCTION) return null;
+  if (!Array.isArray(context.items) || context.items.length !== 2 || !Array.isArray(context.omitted) || context.omitted.length !== 0 || context.containsCompleteFile !== false) return null;
+  const [instruction, input] = context.items;
+  const plain = (item: ProjectContextItem) => item && typeof item.content === "string" && item.content.length > 0 && item.source?.provenance === "user" &&
+    Object.keys(item.source).length === 1 && !item.completeFile && !item.truncated && !item.redacted && item.estimatedCharacters === item.content.length && item.estimatedTokens === Math.ceil(item.content.length / 4) && typeof item.reason === "string" && item.reason.length <= 500;
+  if (!plain(instruction) || !plain(input) || instruction.type !== "user_instruction" || instruction.content !== STANDALONE_EXPLAIN_INSTRUCTION || input.type !== "explain_input" || !input.content.trim() || input.id === instruction.id) return null;
+  const limits = context.limits;
+  if (!limits || !Number.isInteger(limits.maximumTotalCharacters) || limits.maximumTotalCharacters < 1_000 || limits.maximumTotalCharacters > OBSERVER_CONTEXT_CHARACTERS || limits.maximumRelatedFiles !== 0 || !Number.isInteger(limits.maximumCharactersPerFile) || limits.maximumCharactersPerFile < 500 || limits.maximumCharactersPerFile > 20_000) return null;
+  const total = instruction.content.length + input.content.length;
+  if (context.totalCharacters !== total || total > limits.maximumTotalCharacters || context.estimatedTokens !== Math.ceil(total / 4)) return null;
+  return value as StandaloneExplainContext;
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ExplanationSession, type ExplanationPolicy } from './explanation-session.ts';
 import { EXPLANATION_LIMITS, boundExplanationHistory, validExplanationInput } from '../shared/explanation.ts';
 import { buildLiveRequest } from './live-observer.ts';
-import { validateObserverRequest, type ObserverAskResult, type ObserverRequest } from '../shared/observer.ts';
+import { validateObserverRequest, type ObserverAskResult, type ObserverRequest, type ExplainRequest } from '../shared/observer.ts';
 import type { IpcResult } from '../shared/workspace.ts';
 function request(): ObserverRequest {
  const live = buildLiveRequest({ relativePath: 'main.py', content: 'def add(a, b):\n    return a + b\n', previousContent: '', line: 2, column: 5, diagnostics: [] }, 'demo', { observerEnabled: true, includeDiagnostics: false, confirmCompleteFile: false, exclusions: [], maximumCharacters: 9000, maximumFileCharacters: 6000 });
@@ -16,8 +16,8 @@ const answer: IpcResult<ObserverAskResult> = { ok: true, value: { provider: 'dem
 function fixture() {
  let policy: ExplanationPolicy = { enabled: true, exclusions: [], maximumCharacters: 9000, maximumFileCharacters: 6000, confirmCompleteFile: false };
  let confirm = true, confirmations = 0;
- let ask: (request: ObserverRequest, signal: AbortSignal) => Promise<IpcResult<ObserverAskResult>> = async () => answer;
- const requests: ObserverRequest[] = [], signals: AbortSignal[] = [];
+ let ask: (request: ExplainRequest, signal: AbortSignal) => Promise<IpcResult<ObserverAskResult>> = async () => answer;
+ const requests: ExplainRequest[] = [], signals: AbortSignal[] = [];
  const session = new ExplanationSession({ policy: async () => policy, confirm: async () => { confirmations++; return confirm; }, ask: (r, s) => { requests.push(r); signals.push(s); return ask(r, s); } });
  return { session, requests, signals, setPolicy: (p: Partial<ExplanationPolicy>) => { policy = { ...policy, ...p }; }, setConfirm: (value: boolean) => { confirm = value; }, confirmations: () => confirmations, setAsk: (value: typeof ask) => { ask = value; } };
 }

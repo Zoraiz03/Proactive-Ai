@@ -1,7 +1,8 @@
 import * as observerBudget from "../apps/desktop/src/shared/observer-budget.ts";
 import {createHash,randomUUID} from "node:crypto";
 import { explanationBudget } from "../apps/desktop/src/shared/explanation-budget.ts";
-import { explainFunction } from "../apps/desktop/src/main/explain-context.ts";
+import { explainFunction, buildStandaloneExplainContext } from "../apps/desktop/src/main/explain-context.ts";
+import * as sharedProjectContext from "../apps/desktop/src/shared/project-context.ts";
 import {buildImproveCodeContext} from "../apps/desktop/src/main/improve-code-context.ts";
 import {ImproveCodeSession} from "../apps/desktop/src/main/improve-code-session.ts";
 import {resolveImproveScope} from "../apps/desktop/src/main/improve-scope.ts";
@@ -51,6 +52,7 @@ const callbacks = new Map<string, IpcHandler>(); // Electron's dynamic IPC signa
 const ipcMain = { handle: (name: string, fn: IpcHandler) => callbacks.set(name, fn), removeHandler: (name: string) => callbacks.delete(name) };
 const win = { isDestroyed: () => false };
 let signedIn = true, calls = 0;
+let lastAsk: unknown = null;
 const event = { sender: { id: 1 } };
 const approved = buildLiveRequest({ relativePath: 'main.py', content: 'x = 1', previousContent: '', line: 1, column: 1, diagnostics: [] }, 'demo', { observerEnabled: true, includeDiagnostics: false, confirmCompleteFile: false, exclusions: [], maximumCharacters: 9000, maximumFileCharacters: 6000 }).contextPackage!;
 approved.intent = { mode: 'explain', instruction: 'Explain' };
@@ -59,14 +61,16 @@ const moduleExports: { registerObserverIpc?: (...args: unknown[]) => { controlle
 new Function('require', 'exports', compiled)((name: string) => {
  if (name.includes('observer-budget')) return observerBudget;
  if(name.endsWith('/explanation-budget'))return {explanationBudget};
- if(name.endsWith('/explain-context'))return {explainFunction};
+ if(name.endsWith('/explain-context'))return {explainFunction,buildStandaloneExplainContext};
+ if(name==='../shared/explanation')return {EXPLANATION_LIMITS};
+ if(name==='../shared/project-context')return sharedProjectContext;
  if(name.endsWith('/improve-code-session'))return {ImproveCodeSession};
  if(name.endsWith('/improve-scope'))return {resolveImproveScope};
  if (name === 'electron') return { BrowserWindow: { fromWebContents: () => win }, ipcMain, clipboard: { writeText: () => {} }, dialog: { showMessageBox: async () => ({ response: 1 }) } };
  if (name.endsWith('/fix-code-session')) return { FixCodeSession };
  if (name.endsWith('/fix-code')) return { fixSelectionRange };
  if (name.endsWith('/explanation-session')) return { ExplanationSession };
- if (name.endsWith('/observer-client')) return { ObserverApiClient: class { async ask(request: import("../apps/desktop/src/shared/observer").ObserverRequest) { calls++; assert.equal(request.storeHistory, false); return { ok: true, value: { provider: 'demo', suggestion: { explanation: 'Read-only mock answer.', snippet: '', reason: '', ...(request.improveCode?{improveOutcome:'clarification',clarificationQuestion:'Keep the public API?',tradeoffs:'No changes until intent is clear.',verification:'Review existing tests.'}:{}), ...(request.fixCode?{fixOutcome:'clarification',clarificationQuestion:'What output is expected?',verification:''}:{}) } } }; } } };
+ if (name.endsWith('/observer-client')) return { ObserverApiClient: class { async ask(request: import("../apps/desktop/src/shared/observer").ObserverRequest) { calls++; lastAsk = request; assert.equal(request.storeHistory, false); return { ok: true, value: { provider: 'demo', suggestion: { explanation: 'Read-only mock answer.', snippet: '', reason: '', ...(request.improveCode?{improveOutcome:'clarification',clarificationQuestion:'Keep the public API?',tradeoffs:'No changes until intent is clear.',verification:'Review existing tests.'}:{}), ...(request.fixCode?{fixOutcome:'clarification',clarificationQuestion:'What output is expected?',verification:''}:{}) } } }; } } };
  if (name.endsWith('/settings-client')) return { SettingsApiClient: class { async getSynced() { return { ok: true, value: { observerEnabled: true, maximumContextChars: 9000, confirmCompleteFile: false } }; } } };
  if (name.endsWith('/settings-store')) return { LocalSettingsStore: class { async get() { return { aiContextExclusions: [], contextMaximumFileCharacters: 6000 }; } } };
  if (name.endsWith('/shared/observer')) return observer;
@@ -119,6 +123,35 @@ assert.equal(scopeAvailability.ok,true);assert.equal(scopeAvailability.value.ran
 const lateExplainPreview=invoke(observer.OBSERVER_CHANNELS.prepare,prepare);
 ipc.controller.setWorkspace('/tmp/project-after-explain-prepare',1);
 assert.equal((await lateExplainPreview).ok,false);
+
+// Typed/pasted-text Explain through the real IPC handlers: exact-text authorization, one dispatch per approval, zero on cancel.
+const typedPrepare = { provider: 'demo', storeHistory: false, text: 'What does A or B mean?', maximumTotalCharacters: 9000, maximumCharactersPerFile: 6000 };
+const typedLimits = { maximumTotalCharacters: 9000, maximumCharactersPerFile: 6000 };
+const callsBeforeTyped = calls;
+const typedPreview = await invoke(observer.OBSERVER_CHANNELS.prepareStandaloneExplain, typedPrepare);
+assert.equal(typedPreview.ok, true);
+assert.equal(calls, callsBeforeTyped, 'previewing, then cancelling, sends zero requests');
+assert.equal((await invoke(observer.OBSERVER_CHANNELS.ask, typedPreview.value)).ok, false, 'the generic ask channel never accepts typed-text requests');
+const otherText = observer.standaloneExplainPackage('Different text', typedLimits);
+assert.equal((await invoke(observer.OBSERVER_CHANNELS.explain, 't1', { ...typedPreview.value, contextPackage: otherText })).ok, false, 'text that was not previewed is rejected');
+const fileItem = { ...typedPreview.value.contextPackage!.items[1], type: 'selected_code', source: { provenance: 'editor_selection', relativePath: 'secret.py', lineStart: 1, lineEnd: 1 } };
+assert.equal((await invoke(observer.OBSERVER_CHANNELS.explain, 't1', { ...typedPreview.value, contextPackage: { ...typedPreview.value.contextPackage, items: [typedPreview.value.contextPackage!.items[0], fileItem] } })).ok, false, 'file-derived items are rejected');
+assert.equal((await invoke(observer.OBSERVER_CHANNELS.explain, 't1', { ...typedPreview.value, fileName: 'main.py' })).ok, false, 'file metadata on a typed-text request is rejected');
+signedIn = false; assert.equal((await invoke(observer.OBSERVER_CHANNELS.explain, 't1', typedPreview.value)).ok, false); signedIn = true;
+assert.equal(calls, callsBeforeTyped, 'every rejected approval sent nothing');
+assert.equal((await invoke(observer.OBSERVER_CHANNELS.explain, 't1', typedPreview.value)).ok, true);
+assert.equal(calls, callsBeforeTyped + 1, 'approval dispatches exactly one request');
+for (const key of ['fileName', 'language', 'cursorLine', 'cursorColumn', 'source', 'activeFile', 'selectedCode', 'nearbyCode', 'editBase']) assert.equal(key in (lastAsk as object), false, `typed-text request carries no ${key}`);
+assert.equal(JSON.stringify(lastAsk).includes('def f()'), false, 'an open file contributes nothing');
+assert.equal((await invoke(observer.OBSERVER_CHANNELS.followup, 't1', 'Which is more likely?')).ok, true);
+assert.equal(calls, callsBeforeTyped + 2, 'a follow-up reuses the conversation with one more request');
+const typedSecond = await invoke(observer.OBSERVER_CHANNELS.prepareStandaloneExplain, { ...typedPrepare, text: 'A second question' });
+assert.equal(typedSecond.ok, true);
+assert.equal((await invoke(observer.OBSERVER_CHANNELS.explain, 't2', typedPreview.value)).ok, false, 'a newer preview replaces the old approval: changing the input requires a fresh preview');
+assert.equal((await invoke(observer.OBSERVER_CHANNELS.explain, 't2', typedSecond.value)).ok, true);
+for (const text of ['   \n ', 'x'.repeat(6001), 'password = "hunter2hunter2hunter2"']) assert.equal((await invoke(observer.OBSERVER_CHANNELS.prepareStandaloneExplain, { ...typedPrepare, text })).ok, false);
+assert.equal((await invoke(observer.OBSERVER_CHANNELS.prepareStandaloneExplain, { ...typedPrepare, extra: true })).ok, false);
+console.log('Typed-text Explain IPC: exact-text authorization, zero requests on cancel, one per approval, no file content, follow-up and fresh-preview requirements passed (mocked backend)');
 ipc.cleanup();assert.equal(callbacks.size,0);
 console.log('Improve Code IPC: trusted sender, scope/goal authorization, clarification, generic-channel bypass rejection and project isolation passed');
 console.log('Fix Code IPC: trusted sender, exact preview/range authorization, clarification, generic-channel bypass rejection, project isolation passed');
