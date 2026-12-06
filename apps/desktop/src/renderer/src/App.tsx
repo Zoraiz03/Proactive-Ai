@@ -6,6 +6,7 @@ import { useFixCode } from "./useFixCode";
 import FixCodeCard from "./FixCodeCard";
 import { editWithinFixScope, fixScopeLabel, fixRunVersionMessage } from "../../shared/fix-code";
 import { useExplanation } from "./useExplanation";
+import ExplanationPane, { ExplanationSummary, useExplanationLayout, useExplanationHighlight } from "./ExplanationPane";
 import ExplanationConversation from "./ExplanationConversation";
 import { createLiveEditReporter, liveBlockReason } from "./live-editor-events";
 import { LIVE_CONFIG, LIVE_OFF, type LiveState, type LiveEdit } from "../../shared/live-observer";
@@ -262,6 +263,7 @@ function Placeholder({ icon, children }: { icon: string; children: React.ReactNo
 }
 
 interface EditorWorkspaceProps {
+  highlightedRequest?: import("../../shared/observer").ExplainRequest | null;
   memoryWorkspaceId?: string;
   onLiveEdit?: (edit: LiveEdit) => void;
   liveState: LiveState;
@@ -289,7 +291,7 @@ interface EditorWorkspaceProps {
 }
 
 export function EditorWorkspace({
-  liveState, onLiveReview, onLiveEdit, memoryWorkspaceId,
+  liveState, onLiveReview, onLiveEdit, memoryWorkspaceId, highlightedRequest,
   tabs,
   activePath,
   surface,
@@ -311,6 +313,7 @@ export function EditorWorkspace({
   editorSettings,
   editorTheme,
 }: EditorWorkspaceProps) {
+  const mountHighlight = useExplanationHighlight(highlightedRequest, activePath);
   const memoryWorkspaceRef = useRef(memoryWorkspaceId);
   memoryWorkspaceRef.current = memoryWorkspaceId;
   const activeTab = tabs.find((tab) => tab.file.relativePath === activePath) ?? null;
@@ -546,6 +549,7 @@ export function EditorWorkspace({
               language={monacoLanguageForFile(activeTab.file.name)}
               theme={editorTheme}
               onMount={(instance) => {
+                mountHighlight(instance);
                 editorRef.current = instance;
                 lastEditorContent.current = instance.getValue();
                 liveReporter.current = createLiveEditReporter(() => {
@@ -668,6 +672,7 @@ export default function App({ user, onSignOut }: AppProps) {
     if (openedWorkspace?.workspaceId) void window.engine.openMemory({ workspaceId: openedWorkspace.workspaceId });
   }, [openedWorkspace?.workspaceId]);
   const explanation = useExplanation(openedWorkspace?.workspaceId, setObserverStatus);
+  const pane = useExplanationLayout(explanation.request);
   const clearExplanation = explanation.clear;
   const fix = useFixCode(openedWorkspace?.workspaceId,tabs,setObserverStatus);
   const clearFix = fix.clear;
@@ -2738,6 +2743,11 @@ export default function App({ user, onSignOut }: AppProps) {
     "--bottom-panel-height": `${paneSizes.bottom}px`,
   } as CSSProperties;
 
+  const conversation = explanation.request && { request: explanation.request, result: explanation.result, busy: explanation.busy, error: explanation.error,
+              stale: explanation.snapshot ? !tabs.some(tab => tab.file.relativePath === explanation.snapshot?.path && tab.draft === explanation.snapshot.content && tab.availability === "available" && !tab.externalConflict) : false,
+              onFollowup: explanation.followup, onClear: explanation.clear, onCancel: explanation.cancel,
+              onRefresh: activePath === explanation.snapshot?.path && activeObserverMode === "explain" && observerRequest ? () => void askObserver(true) : undefined, };
+  const paneOpen = pane.available && pane.visible && Boolean(explanation.result);
   return (
     <div className="app-shell">
       <ModalFocusManager />
@@ -2890,7 +2900,8 @@ export default function App({ user, onSignOut }: AppProps) {
               }}
             />
           ) : (
-          <EditorWorkspace
+          <div className="editor-result-layout" ref={pane.setContainer}><EditorWorkspace
+            highlightedRequest={paneOpen ? explanation.request : null}
             memoryWorkspaceId={openedWorkspace?.workspaceId}
             onLiveEdit={(edit) => { if (liveState.enabled && edit.relativePath === activePath) window.liveObserver.edit({ ...edit, trayItems: contextTrayItems }); }}
             liveState={liveState}
@@ -2924,7 +2935,7 @@ export default function App({ user, onSignOut }: AppProps) {
             }}
             editorSettings={localSettings.editor}
             editorTheme={editorTheme}
-          />
+          />{paneOpen && conversation && <ExplanationPane {...conversation} onClose={pane.close} />}</div>
           )}
         </main>
 
@@ -2947,10 +2958,9 @@ export default function App({ user, onSignOut }: AppProps) {
             askDisabledReason={explainAskReason}
             explainQuestion={explainQuestion}
             onExplainQuestionChange={setExplainQuestion}
-            explanationCard={explanation.request && <ExplanationConversation request={explanation.request} result={explanation.result} busy={explanation.busy} error={explanation.error}
-              stale={explanation.snapshot ? !tabs.some(tab => tab.file.relativePath === explanation.snapshot?.path && tab.draft === explanation.snapshot.content && tab.availability === "available" && !tab.externalConflict) : false}
-              onFollowup={explanation.followup} onClear={explanation.clear} onCancel={explanation.cancel}
-              onRefresh={activePath === explanation.snapshot?.path && activeObserverMode === "explain" && observerRequest ? () => void askObserver(true) : undefined} />}
+            explanationCard={conversation && (pane.available && explanation.result
+              ? <ExplanationSummary request={conversation.request} open={pane.visible} toggle={pane.visible ? pane.close : pane.show} clear={explanation.clear} />
+              : <ExplanationConversation {...conversation} />)}
 
             automaticRunEnabled={automaticRunState.enabled}
             liveObserverCard={<LiveObserverCard onAsk={() => void askObserver()} canAsk={!improve.request && !fix.request && !explanation.request && syncedSettings.observerEnabled && Boolean(observerRequest) && observerStatus === "idle" && !observerSuggestion && !observerEditReview && !contextPreviewRequest} state={liveState} provider={observerProvider} available={workspaceOpen && settingsLoaded} onState={setLiveState} onReview={() => void reviewLiveSuggestion()} />}

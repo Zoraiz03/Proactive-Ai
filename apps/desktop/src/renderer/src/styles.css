@@ -6868,3 +6868,12 @@ body,
   outline: var(--focus-width) solid var(--desktop-focus);
   outline-offset: calc(-1 * var(--focus-width));
 }
+
+.editor-result-layout { display: flex; height: calc(100% - 40px); min-height: 0; overflow: hidden; }
+.editor-result-layout > .editor-workspace { flex: 1; min-width: 0; height: 100%; }
+.explanation-pane { flex: 0 0 clamp(360px, 45%, 50%); min-width: 0; overflow: auto; border-left: var(--border-solid); background: var(--desktop-surface); }
+.explanation-pane .explanation-conversation, .explanation-summary { padding: var(--space-3); }
+.explanation-pane-header { display: flex; align-items: start; gap: var(--space-2); }
+.explanation-pane-header > div { flex: 1; }
+.explanation-pane-header p { color: var(--desktop-text-muted); font-size: var(--text-meta); }
+.explanation-highlight { background: var(--bronze-15); }

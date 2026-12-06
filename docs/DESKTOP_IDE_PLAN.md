@@ -3565,3 +3565,4 @@ privacy changes, evidence, and a safe fixture-based try-out checklist.
 Next: evaluate both experiments with a live provider and safe code fixtures before expanding proactive triggers.
 The existing Phase 11B2 live pairing acceptance item and the optional approved-palette review
 remain separately tracked and are not expanded into this phase.
+- Explain results open beside the editor when space allows, with a reopenable conversation and source-range highlight.
