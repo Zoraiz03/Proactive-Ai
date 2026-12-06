@@ -21,10 +21,18 @@ const UpdateBase = z.object({ operation: z.literal("update"), relativePath: Safe
 const CreateBase = z.object({ operation: z.literal("create"), relativePath: SafePath, expectedAbsent: z.literal(true) }).strict();
 export const MultiFileBaseSchema = z.discriminatedUnion("operation", [UpdateBase, CreateBase]);
 
-const ModelUpdate = UpdateBase.extend({ proposedContent: z.string().max(2 * 1024 * 1024), explanation: z.string().min(1).max(2000) }).strict();
+// What the PROVIDER returns. An update carries only the path, operation, complete proposed content and explanation.
+// Providers are not asked to reproduce the approved original or its hash; if one echoes them anyway the echo is
+// accepted and ignored (never trusted), so a one-character slip in a copy can no longer reject a valid proposal.
+const ModelUpdate = z.object({ operation: z.literal("update"), relativePath: SafePath, proposedContent: z.string().max(2 * 1024 * 1024), explanation: z.string().min(1).max(2000),
+  originalContent: z.string().max(2 * 1024 * 1024).optional(), originalContentHash: z.string().max(128).optional() }).strict();
 const ModelCreate = CreateBase.extend({ proposedContent: z.string().min(1).max(2 * 1024 * 1024), explanation: z.string().min(1).max(2000) }).strict();
-export const ModelChangeSetSchema = z.object({ summary: z.string().min(1).max(2000), explanation: z.string().min(1).max(10_000), warnings: z.array(z.string().min(1).max(500)).max(20), verificationSuggestions: z.array(z.string().min(1).max(500)).max(20), changes: z.array(z.discriminatedUnion("operation", [ModelUpdate, ModelCreate])).min(1).max(10) }).strict();
-export const MultiFileChangeSetSchema = ModelChangeSetSchema.extend({ changeSetId: z.string().uuid(), planId: z.string().uuid() }).strict();
+const ChangeSetFields = { summary: z.string().min(1).max(2000), explanation: z.string().min(1).max(10_000), warnings: z.array(z.string().min(1).max(500)).max(20), verificationSuggestions: z.array(z.string().min(1).max(500)).max(20) };
+export const ModelChangeSetSchema = z.object({ ...ChangeSetFields, changes: z.array(z.discriminatedUnion("operation", [ModelUpdate, ModelCreate])).min(1).max(10) }).strict();
+
+// The TRUSTED change set handed to the desktop: updates always carry the approved base's original content and hash.
+const TrustedUpdate = UpdateBase.extend({ proposedContent: z.string().max(2 * 1024 * 1024), explanation: z.string().min(1).max(2000) }).strict();
+export const MultiFileChangeSetSchema = z.object({ ...ChangeSetFields, changes: z.array(z.discriminatedUnion("operation", [TrustedUpdate, ModelCreate])).min(1).max(10), changeSetId: z.string().uuid(), planId: z.string().uuid() }).strict();
 
 export type ServerMultiFileLimits = z.infer<typeof MultiFileLimitsSchema>;
 export type ServerMultiFilePlan = z.infer<typeof MultiFilePlanSchema>;
@@ -48,8 +56,6 @@ function lineChanges(before: string, after: string) {
 
 export type ChangeSetCheck = { ok: true; value: ServerMultiFileChangeSet } | { ok: false; category: "schema" | "plan" | "original" | "size"; reason: string };
 
-const crlfCount = (text: string) => (text.match(/\r\n/g) ?? []).length;
-const firstDifference = (a: string, b: string) => { const n = Math.min(a.length, b.length); let i = 0; while (i < n && a[i] === b[i]) i += 1; return i + 1; };
 
 /** A diagnostic that can safely be shown and logged: never contains file text, proposed code, provider output or hashes. */
 function schemaReason(error: z.ZodError): string {
@@ -62,8 +68,10 @@ function schemaReason(error: z.ZodError): string {
 }
 
 /**
- * Same acceptance rules as before, evaluated in the same order, but the first rule that fails is reported by category,
- * change number (1-based) or schema field, and counts/limits only.
+ * Validates a provider's change set against the approved plan and file bases, then builds the trusted change set.
+ * Updates are matched to their approved base by exact path (response order is irrelevant) and take their original
+ * content and hash from that base, after verifying the base is self-consistent. Whatever the provider echoed is ignored.
+ * The first failing rule is reported by category, change number or schema field, and counts/limits only.
  */
 export function checkTrustedChangeSet(value: unknown, plan: ServerMultiFilePlan, bases: ServerMultiFileBase[], limits: ServerMultiFileLimits): ChangeSetCheck {
   const fail = (category: "schema" | "plan" | "original" | "size", reason: string): ChangeSetCheck => ({ ok: false, category, reason });
@@ -74,6 +82,7 @@ export function checkTrustedChangeSet(value: unknown, plan: ServerMultiFilePlan,
   const seen = new Set<string>();
   for (const [index, change] of changes.entries()) { if (seen.has(change.relativePath)) return fail("plan", `Change ${index + 1}: duplicates an earlier change's path.`); seen.add(change.relativePath); }
   const planMap = new Map(plan.files.map((file) => [file.relativePath, file])); const baseMap = new Map(bases.map((base) => [base.relativePath, base]));
+  const trusted = new Map<string, ServerMultiFileChangeSet["changes"][number]>();
   let bytes = 0; let changedLines = 0;
   for (const [index, change] of changes.entries()) {
     const label = `Change ${index + 1}`; const planned = planMap.get(change.relativePath); const base = baseMap.get(change.relativePath);
@@ -83,19 +92,19 @@ export function checkTrustedChangeSet(value: unknown, plan: ServerMultiFilePlan,
     bytes += Buffer.byteLength(change.proposedContent, "utf8");
     if (change.operation === "update") {
       if (base.operation !== "update") return fail("plan", `${label}: operation differs from the approved file base.`);
-      if (change.originalContent !== base.originalContent) {
-        const breaks = crlfCount(base.originalContent) !== crlfCount(change.originalContent) ? `; CRLF line breaks expected ${crlfCount(base.originalContent)}, received ${crlfCount(change.originalContent)}` : "";
-        return fail("original", `${label}: originalContent differs from the approved file (expected ${base.originalContent.length} characters, received ${change.originalContent.length}; first difference at character ${firstDifference(base.originalContent, change.originalContent)}${breaks}).`);
-      }
-      if (change.originalContentHash !== base.originalContentHash) return fail("original", `${label}: originalContentHash does not match the approved file's hash.`);
-      if (createHash("sha256").update(change.originalContent).digest("hex") !== change.originalContentHash) return fail("original", `${label}: originalContentHash does not match its originalContent.`);
-      if (change.proposedContent === change.originalContent) return fail("original", `${label}: proposedContent is identical to the original (no change was proposed).`);
-      changedLines += lineChanges(change.originalContent, change.proposedContent);
-    } else changedLines += change.proposedContent.split("\n").length;
+      if (createHash("sha256").update(base.originalContent).digest("hex") !== base.originalContentHash) return fail("original", `${label}: the approved file base is inconsistent (its hash does not match its content).`);
+      if (change.proposedContent === base.originalContent) return fail("original", `${label}: proposedContent is identical to the approved original (no change was proposed).`);
+      changedLines += lineChanges(base.originalContent, change.proposedContent);
+      trusted.set(change.relativePath, { operation: "update", relativePath: base.relativePath, originalContentHash: base.originalContentHash, originalContent: base.originalContent, proposedContent: change.proposedContent, explanation: change.explanation });
+    } else {
+      changedLines += change.proposedContent.split("\n").length;
+      trusted.set(change.relativePath, change);
+    }
   }
   if (bytes > limits.maximumGeneratedBytes) return fail("size", `Generated content is ${bytes} bytes; the limit is ${limits.maximumGeneratedBytes}.`);
   if (changedLines > limits.maximumChangedLines) return fail("size", `The change touches ${changedLines} lines; the limit is ${limits.maximumChangedLines}.`);
-  return { ok: true, value: { changeSetId: randomUUID(), planId: plan.planId, ...parsed.data } };
+  // Plan order, so the review lists files the way the approved plan did regardless of the provider's ordering.
+  return { ok: true, value: { changeSetId: randomUUID(), planId: plan.planId, summary: parsed.data.summary, explanation: parsed.data.explanation, warnings: parsed.data.warnings, verificationSuggestions: parsed.data.verificationSuggestions, changes: plan.files.map((file) => trusted.get(file.relativePath)!) } };
 }
 
 export function createTrustedChangeSet(value: unknown, plan: ServerMultiFilePlan, bases: ServerMultiFileBase[], limits: ServerMultiFileLimits): ServerMultiFileChangeSet | null {

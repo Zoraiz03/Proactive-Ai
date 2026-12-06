@@ -33,10 +33,13 @@ const { ProjectContextEngine } = await import('../apps/desktop/src/main/project-
 const { createContextTrayItem } = await import('../apps/desktop/src/shared/context-tray.ts');
 const { validateObserverRequest } = await import('../apps/desktop/src/shared/observer.ts');
 
+// The approved original from the live failure: exactly 644 characters and NO trailing newline.
+const SCRIPT_644 = (() => { const head = 'function previewDuration() {\n  return 0;\n}\ndocument.querySelector("#preview").addEventListener("click", previewDuration);\n// '; return head + 'x'.repeat(644 - head.length); })();
+assert.equal(SCRIPT_644.length, 644); assert.equal(SCRIPT_644.endsWith('\n'), false);
 const files: Record<string, string> = {
  'comments.js': 'function deliveryFee(subtotal) {\n  if (subtotal >= 50) {\n    return 0;\n  }\n  return 5;\n}\n',
  'index.html': '<!doctype html>\n<html><body>\n  <button id="preview">Preview</button>\n  <script src="script.js"></script>\n</body></html>\n',
- 'script.js': 'function previewDuration() {\n  return 0;\n}\ndocument.querySelector("#preview").addEventListener("click", previewDuration);\n',
+ 'script.js': SCRIPT_644,
 };
 const userRequest = 'Add a Reset button to index.html and wire it up in script.js so it clears the preview output and restores the default duration value when clicked.';
 const limits = { maximumFiles: 5, maximumChangedLines: 500, maximumGeneratedBytes: 200_000 };
@@ -83,13 +86,14 @@ for (const testCase of CASES) test(`plan then generate reach dispatch once each 
 
  // GENERATE (approval of the unchanged plan yields the bases)
  const bases = await new MultiFileChangeService(dataDir).prepare(root, planned.value.plan, limits);
- providerReply = () => ({ summary: 'Reset button', explanation: 'Adds the button and its handler.', warnings: [], verificationSuggestions: ['Click Reset'], changes: bases.map((base) => ({ ...base, proposedContent: base.operation === 'update' ? `${base.originalContent}<!-- reset -->\n` : 'x\n', explanation: 'Implements Reset' })) });
+ providerReply = () => ({ summary: 'Reset button', explanation: 'Adds the button and its handler.', warnings: [], verificationSuggestions: ['Click Reset'], changes: bases.map((base) => ({ operation: base.operation, relativePath: base.relativePath, proposedContent: `${(base as { originalContent: string }).originalContent}\n// reset\n`, explanation: 'Implements Reset' })) });
  const generated = await client.generate({ ...common, plan: planned.value.plan, fileBases: bases });
  assert.equal(generated.ok, true, generated.ok ? '' : generated.error); if (!generated.ok) return;
  assert.equal(providerCalls.length, 2, 'generate reaches provider dispatch exactly once more');
  assert.deepEqual(sentBodies[1].context, approvedPackage, 'outgoing generate context is exactly the approved package');
  assert.equal(sentBodies[1].phase, 'generate'); assert.deepEqual(sentBodies[1].plan, planned.value.plan); assert.deepEqual(sentBodies[1].fileBases, bases);
  assert.equal(generated.value.changeSet.changes.length, 2);
+ for (const change of generated.value.changeSet.changes) { const base = bases.find((item) => item.relativePath === change.relativePath) as { originalContent: string; originalContentHash: string }; assert.equal((change as { originalContent: string }).originalContent, base.originalContent, 'trusted original comes from the approved base'); assert.equal((change as { originalContentHash: string }).originalContentHash, base.originalContentHash); }
 });
 
 test('negative control: the old shape (whole request as `context`) is rejected by the route before any provider call', async () => {
@@ -105,18 +109,21 @@ test('a prepared request without its context package is refused locally and noth
  assert.equal(result.ok, false); assert.equal(sentBodies.length, 0); assert.equal(providerCalls.length, 0);
 });
 
-// ── specific rejection reasons for a rejected change set (diagnostic only) ─────────────────────────────────────
+// ── provider contract: updates omit the original and its hash; the approved base supplies both ─────────────────────
 const { checkTrustedChangeSet, createTrustedChangeSet } = await import('../src/lib/server/multi-file-change.ts');
+const { createHash: sha } = await import('node:crypto');
 const PROPOSED_MARKER = 'PROPOSED_CODE_MARKER_9f3a', RAW_MARKER = 'RAW_PROVIDER_TEXT_MARKER_71c2';
+type Base = { operation: string; relativePath: string; originalContent: string; originalContentHash: string };
 const twoFilePlan = () => ({ planId: randomUUID(), summary: 'Reset button', files: [{ operation: 'update' as const, relativePath: 'index.html', reason: 'Add Reset button' }, { operation: 'update' as const, relativePath: 'script.js', reason: 'Add click handler' }], risks: [], verificationSuggestions: ['Click Reset'] });
 async function setup() {
  const plan = twoFilePlan(); const bases = await new MultiFileChangeService(dataDir).prepare(root, plan, limits);
  const context = await prepared('script.js', { attach: ['index.html', 'script.js'] });
- const update = (path: string, over: Record<string, unknown> = {}) => { const base = bases.find((item) => item.relativePath === path) as { originalContent: string; originalContentHash: string };
-  return { operation: 'update', relativePath: path, originalContentHash: base.originalContentHash, originalContent: base.originalContent, proposedContent: `${base.originalContent}// ${PROPOSED_MARKER}\n`, explanation: 'Implements Reset', ...over }; };
+ const base = (path: string) => bases.find((item) => item.relativePath === path) as unknown as Base;
+ // A provider update as now requested: path, operation, complete proposed content and explanation only.
+ const update = (path: string, over: Record<string, unknown> = {}) => ({ operation: 'update', relativePath: path, proposedContent: `${base(path).originalContent}// ${PROPOSED_MARKER}\n`, explanation: 'Implements Reset', ...over });
  const response = (changes: unknown[], over: Record<string, unknown> = {}) => ({ summary: 'Reset', explanation: `Adds Reset. ${RAW_MARKER}`, warnings: [], verificationSuggestions: ['Click Reset'], changes, ...over });
- const generate = async (body: unknown, runLimits = limits) => { providerReply = () => body; logged.length = 0; return client.generate({ provider: 'gemini', storeHistory: true, userRequest, context, limits: runLimits, plan, fileBases: bases }); };
- return { plan, bases, update, response, generate };
+ const generate = async (body: unknown, runLimits = limits, runBases: unknown[] = bases) => { providerReply = () => body; logged.length = 0; return client.generate({ provider: 'gemini', storeHistory: true, userRequest, context, limits: runLimits, plan, fileBases: runBases as never }); };
+ return { plan, bases, base, update, response, generate };
 }
 const assertNoLeak = (texts: string[], bases: { originalContent?: string; originalContentHash?: string }[]) => {
  for (const text of texts) {
@@ -126,64 +133,87 @@ const assertNoLeak = (texts: string[], bases: { originalContent?: string; origin
 };
 const failure = (result: { ok: boolean; error?: string }) => { assert.equal(result.ok, false); return (result as { error: string }).error; };
 
-test('a valid two-file response still passes and reaches the client unchanged', async () => {
- const { update, response, generate } = await setup();
+test('two files with a 644-character, no-trailing-newline original: a proposal without originalContent or hash reaches review with the exact approved original', async () => {
+ const { bases, base, update, response, generate } = await setup();
+ assert.equal(base('script.js').originalContent.length, 644); assert.equal(base('script.js').originalContent.endsWith('\n'), false);
  const result = await generate(response([update('index.html'), update('script.js')]));
- assert.equal(result.ok, true, result.ok ? '' : result.error); if (result.ok) assert.equal(result.value.changeSet.changes.length, 2);
+ assert.equal(result.ok, true, result.ok ? '' : result.error); if (!result.ok) return;
+ const byPath = new Map(result.value.changeSet.changes.map((change) => [change.relativePath, change as unknown as Base & { proposedContent: string }]));
+ for (const path of ['index.html', 'script.js']) { const change = byPath.get(path)!; assert.equal(change.originalContent, base(path).originalContent); assert.equal(change.originalContentHash, base(path).originalContentHash); assert.equal(change.originalContentHash, sha('sha256').update(change.originalContent).digest('hex')); }
+ assert.equal(byPath.get('script.js')!.originalContent.length, 644); assert.equal(byPath.get('script.js')!.proposedContent, `${base('script.js').originalContent}// ${PROPOSED_MARKER}\n`);
+ assert.ok(bases.length === 2);
 });
-test('schema error: the first failing field is named, with no values', async () => {
+test('response order does not matter: updates are matched by exact path and listed in plan order', async () => {
+ const { plan, base, update, response, generate } = await setup();
+ const result = await generate(response([update('script.js'), update('index.html')]));
+ assert.equal(result.ok, true, result.ok ? '' : result.error); if (!result.ok) return;
+ assert.deepEqual(result.value.changeSet.changes.map((change) => change.relativePath), plan.files.map((file) => file.relativePath));
+ assert.equal((result.value.changeSet.changes[1] as unknown as Base).originalContent, base('script.js').originalContent);
+});
+test('the live failure: a provider that echoes a 645-character original (extra newline) no longer rejects; the echo is ignored, never trusted', async () => {
+ const { base, update, response, generate } = await setup();
+ const echoed = update('script.js', { originalContent: `${base('script.js').originalContent}\n`, originalContentHash: 'a'.repeat(64) });
+ const result = await generate(response([update('index.html'), echoed]));
+ assert.equal(result.ok, true, result.ok ? '' : result.error); if (!result.ok) return;
+ const change = result.value.changeSet.changes.find((item) => item.relativePath === 'script.js') as unknown as Base;
+ assert.equal(change.originalContent.length, 644, 'the approved original, not the provider copy'); assert.equal(change.originalContentHash, base('script.js').originalContentHash);
+});
+test('original and proposed text stay exact: CRLF, trailing spaces and a missing final newline round-trip byte for byte', async () => {
+ const { base, update, response, generate } = await setup();
+ const proposed = 'line one  \r\n\tline two\r\n  last line without newline';
+ const result = await generate(response([update('index.html'), update('script.js', { proposedContent: proposed })]));
+ assert.equal(result.ok, true, result.ok ? '' : result.error); if (!result.ok) return;
+ const change = result.value.changeSet.changes.find((item) => item.relativePath === 'script.js') as unknown as Base & { proposedContent: string };
+ assert.equal(change.proposedContent, proposed); assert.equal(change.originalContent, base('script.js').originalContent);
+});
+test('new-file behaviour is unchanged: a create still needs expectedAbsent and non-empty content', async () => {
+ const plan = { planId: randomUUID(), summary: 'Add and update', files: [{ operation: 'update' as const, relativePath: 'index.html', reason: 'r' }, { operation: 'create' as const, relativePath: 'reset.js', reason: 'new' }], risks: [], verificationSuggestions: [] };
+ const bases = await new MultiFileChangeService(dataDir).prepare(root, plan, limits); const context = await prepared('script.js', { attach: ['index.html'] });
+ const html = (bases[0] as unknown as Base).originalContent;
+ const ok = { summary: 's', explanation: 'e', warnings: [], verificationSuggestions: [], changes: [{ operation: 'create', relativePath: 'reset.js', expectedAbsent: true, proposedContent: 'export {};\n', explanation: 'new file' }, { operation: 'update', relativePath: 'index.html', proposedContent: `${html}<!-- r -->\n`, explanation: 'u' }] };
+ providerReply = () => ok; const good = await client.generate({ provider: 'gemini', storeHistory: true, userRequest, context, limits, plan, fileBases: bases });
+ assert.equal(good.ok, true, good.ok ? '' : good.error);
+ for (const bad of [{ ...ok, changes: [{ ...ok.changes[0], expectedAbsent: undefined }, ok.changes[1]] }, { ...ok, changes: [{ ...ok.changes[0], proposedContent: '' }, ok.changes[1]] }]) { providerReply = () => bad; assert.equal((await client.generate({ provider: 'gemini', storeHistory: true, userRequest, context, limits, plan, fileBases: bases })).ok, false); }
+});
+test('rejections stay specific: unplanned path, wrong operation, duplicate, count, no-op, missing proposal', async () => {
+ const { bases, base, update, response, generate } = await setup();
+ assert.match(failure(await generate(response([update('index.html'), update('script.js', { relativePath: 'other.js' })]))), /Change 2: path is not in the approved plan\./);
+ assert.match(failure(await generate(response([update('index.html'), { operation: 'create', relativePath: 'script.js', expectedAbsent: true, proposedContent: 'x', explanation: 'x' }]))), /Change 2: operation differs from the approved plan \(expected update, received create\)\./);
+ assert.match(failure(await generate(response([update('index.html'), update('index.html')]))), /Change 2: duplicates an earlier change's path\./);
+ assert.match(failure(await generate(response([update('index.html')]))), /The response has 1 change but the approved plan has 2 files\./);
+ assert.match(failure(await generate(response([update('index.html'), update('script.js', { proposedContent: base('script.js').originalContent })]))), /Change 2: proposedContent is identical to the approved original/);
+ const { proposedContent: _omit, ...noProposal } = update('script.js') as Record<string, unknown>;
+ assert.match(failure(await generate(response([update('index.html'), noProposal]))), /Change 2: schema error at changes\[1\]\.proposedContent — expected string\./);
+ assertNoLeak(logged, bases);
+});
+test('an inconsistent approved base still fails, naming the change and nothing else', async () => {
  const { bases, update, response, generate } = await setup();
- const { explanation: _omit, ...noExplanation } = update('script.js');
+ const tampered = bases.map((item) => item.relativePath === 'script.js' ? { ...item, originalContentHash: 'c'.repeat(64) } : item);
+ const message = failure(await generate(response([update('index.html'), update('script.js')]), limits, tampered));
+ assert.match(message, /Change 2: the approved file base is inconsistent \(its hash does not match its content\)\./); assertNoLeak([message, ...logged], bases);
+ const wrongOperation = bases.map((item) => item.relativePath === 'script.js' ? { operation: 'create', relativePath: 'script.js', expectedAbsent: true } : item);
+ assert.equal((await generate(response([update('index.html'), update('script.js')]), limits, wrongOperation)).ok, false);
+});
+test('schema errors still name the field without values', async () => {
+ const { bases, update, response, generate } = await setup();
+ const { explanation: _e, ...noExplanation } = update('script.js') as Record<string, unknown>;
  let message = failure(await generate(response([update('index.html'), noExplanation])));
- assert.match(message, /^Observer returned an invalid, inconsistent, or oversized change set\. Change 2: schema error at changes\[1\]\.explanation — expected string\./);
- assertNoLeak([message, ...logged], bases);
+ assert.match(message, /^Observer returned an invalid, inconsistent, or oversized change set\. Change 2: schema error at changes\[1\]\.explanation — expected string\./); assertNoLeak([message, ...logged], bases);
  message = failure(await generate(response([update('index.html', { language: 'html' }), update('script.js')])));
  assert.match(message, /Change 1: schema error at changes\[0\] — unexpected field \(unexpected field: language\)/);
  message = failure(await generate(response([update('index.html'), update('script.js')], { warnings: 'none' })));
- assert.match(message, /schema error at warnings — expected array\./);
- assert.match(logged.join('\n'), /change set rejected: schema /); assertNoLeak([message, ...logged], bases);
+ assert.match(message, /schema error at warnings — expected array\./); assert.match(logged.join('\n'), /change set rejected: schema /); assertNoLeak([message, ...logged], bases);
 });
-test('original-content mismatch: reports expected vs received length, even when the lengths are equal', async () => {
- const { bases, update, response, generate } = await setup();
- const script = bases.find((item) => item.relativePath === 'script.js') as { originalContent: string };
- const n = script.originalContent.length;
- let message = failure(await generate(response([update('index.html'), update('script.js', { originalContent: script.originalContent.trimEnd() })])));
- assert.match(message, new RegExp(`Change 2: originalContent differs from the approved file \\(expected ${n} characters, received ${n - 1}; first difference at character ${n}`));
- assertNoLeak([message, ...logged], bases);
- // Equal length, different content (one character swapped): still reported as a mismatch.
- const swapped = script.originalContent.replace('0', '1'); assert.equal(swapped.length, n); assert.notEqual(swapped, script.originalContent);
- message = failure(await generate(response([update('index.html'), update('script.js', { originalContent: swapped })])));
- assert.match(message, new RegExp(`Change 2: originalContent differs from the approved file \\(expected ${n} characters, received ${n}; first difference at character \\d+\\)`)); assertNoLeak([message, ...logged], bases);
- // Line endings normalised by the model: counts of CRLF breaks are reported.
- const crlf = script.originalContent.replaceAll('\n', '\r\n');
- message = failure(await generate(response([update('index.html'), update('script.js', { originalContent: crlf })])));
- assert.match(message, /CRLF line breaks expected 0, received 4/);
- // Wrong hash and unchanged proposal are their own categories, without hash values.
- message = failure(await generate(response([update('index.html'), update('script.js', { originalContentHash: 'a'.repeat(64) })])));
- assert.match(message, /Change 2: originalContentHash does not match the approved file's hash\./); assertNoLeak([message, ...logged], [...bases, { originalContentHash: 'a'.repeat(64) }]);
- message = failure(await generate(response([update('index.html'), update('script.js', { proposedContent: script.originalContent })])));
- assert.match(message, /Change 2: proposedContent is identical to the original/);
-});
-test('size limits: bytes and changed lines report the measured value and the limit', async () => {
- const { bases, update, response, generate } = await setup();
- let message = failure(await generate(response([update('index.html'), update('script.js', { proposedContent: `${(bases[1] as { originalContent: string }).originalContent}${'// filler line of generated code\n'.repeat(400)}` })]), { ...limits, maximumGeneratedBytes: 10_000 }));
+test('size limits still apply: bytes and changed lines report the measured value and the limit', async () => {
+ const { bases, base, update, response, generate } = await setup();
+ let message = failure(await generate(response([update('index.html'), update('script.js', { proposedContent: `${base('script.js').originalContent}${'// filler line of generated code\n'.repeat(400)}` })]), { ...limits, maximumGeneratedBytes: 10_000 }));
  assert.match(message, /Generated content is \d+ bytes; the limit is 10000\./);
- message = failure(await generate(response([update('index.html'), update('script.js', { proposedContent: `${(bases[1] as { originalContent: string }).originalContent}${'x();\n'.repeat(60)}` })]), { ...limits, maximumChangedLines: 25 }));
+ message = failure(await generate(response([update('index.html'), update('script.js', { proposedContent: `${base('script.js').originalContent}${'x();\n'.repeat(60)}` })]), { ...limits, maximumChangedLines: 25 }));
  assert.match(message, /The change touches \d+ lines; the limit is 25\./); assertNoLeak([message, ...logged], bases);
 });
-test('plan consistency: count, unknown path, operation and duplicates are named by change number', async () => {
- const { bases, update, response, generate } = await setup();
- assert.match(failure(await generate(response([update('index.html')]))), /The response has 1 change but the approved plan has 2 files\./);
- assert.match(failure(await generate(response([update('index.html'), update('index.html')]))), /Change 2: duplicates an earlier change's path\./);
- assert.match(failure(await generate(response([update('index.html'), { operation: 'create', relativePath: 'script.js', expectedAbsent: true, proposedContent: 'x', explanation: 'x' }]))), /Change 2: operation differs from the approved plan \(expected update, received create\)\./);
- assert.match(failure(await generate(response([update('index.html'), update('script.js', { relativePath: 'other.js' })]))), /Change 2: path is not in the approved plan\./);
- assertNoLeak(logged, bases);
-});
-test('the acceptance rules are unchanged: checkTrustedChangeSet agrees with createTrustedChangeSet', async () => {
+test('createTrustedChangeSet accepts exactly what checkTrustedChangeSet accepts', async () => {
  const { plan, bases, update, response } = await setup();
- const planForServer = plan as never;
- for (const candidate of [response([update('index.html'), update('script.js')]), response([update('index.html')]), response([update('index.html'), update('script.js', { originalContentHash: 'b'.repeat(64) })])]) {
-  const checked = checkTrustedChangeSet(candidate, planForServer, bases as never, limits); const created = createTrustedChangeSet(candidate, planForServer, bases as never, limits);
-  assert.equal(Boolean(created), checked.ok);
+ for (const candidate of [response([update('index.html'), update('script.js')]), response([update('index.html')]), response([update('index.html'), update('script.js', { originalContent: 'ignored', originalContentHash: 'ignored' })])]) {
+  assert.equal(Boolean(createTrustedChangeSet(candidate, plan as never, bases as never, limits)), checkTrustedChangeSet(candidate, plan as never, bases as never, limits).ok);
  }
 });
