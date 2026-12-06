@@ -8,6 +8,8 @@ import { afterEach, beforeEach, test } from "node:test";
 import { recentProjectId } from "./recent-projects.ts";
 import { MultiFileChangeService } from "./multi-file-service.ts";
 import { MultiFileApiClient } from "./multi-file-client.ts";
+import { ProjectContextEngine } from "./project-context.ts";
+import type { ObserverRequest } from "../shared/observer.ts";
 import { isSafeChangeSetPath, parseMultiFilePlan, validateMultiFileChangeSet, type MultiFileBase, type MultiFileChangeSet, type MultiFileLimits, type MultiFilePlan } from "../shared/multi-file-change.ts";
 
 const limits: MultiFileLimits = { maximumFiles: 5, maximumChangedLines: 500, maximumGeneratedBytes: 200_000 };
@@ -69,9 +71,17 @@ test("rollback is hash-gated and refuses dirty affected tabs", async () => {
   await writeFile(join(root, "src", "a.ts"), "user changed after apply\n"); await assert.rejects(() => service.undo(root, recentProjectId(root)), /Rollback conflict/); assert.equal(digest(await readFile(join(root, "src", "new.ts"), "utf8")), digest("export const created = true;\n"));
 });
 
+// A representative prepared request (what ObserverController.prepare returns for Plan Multi-File Change).
+async function preparedPlanRequest(): Promise<ObserverRequest> {
+  const engine = new ProjectContextEngine(); engine.setWorkspace(root);
+  const content = "export const a = 1;\n";
+  const contextPackage = await engine.build({ mode: "plan_multi_file", kind: "code", activeRelativePath: "src/a.ts", fileName: "a.ts", language: "typescript", content, cursorLine: 1, cursorColumn: 1, nearbyCode: content, exclusions: [], maximumTotalCharacters: 20_000, maximumRelatedFiles: 4, maximumCharactersPerFile: 8_000, userRequest: "Update the behavior" } as never);
+  return { traceId: randomUUID(), provider: "demo", mode: "plan_multi_file", kind: "code", fileName: "a.ts", language: "typescript", source: "cursor", cursorLine: 1, cursorColumn: 1, storeHistory: false, contextPackage } as ObserverRequest;
+}
+
 test("desktop API calls require a session, send bearer auth, and reject malformed server output", async () => {
   const approved = plan([{ operation: "update", relativePath: "src/a.ts", reason: "Update A" }]);
-  const requestBody = { provider: "demo" as const, storeHistory: false, userRequest: "Update the behavior", limits, context: { mode: "plan_multi_file" } } as never;
+  const requestBody = { provider: "demo" as const, storeHistory: false, userRequest: "Update the behavior", limits, context: await preparedPlanRequest() } as never;
   let authorization = "";
   const validFetch: typeof fetch = async (_input, init) => { authorization = new Headers(init?.headers).get("Authorization") ?? ""; return new Response(JSON.stringify({ plan: approved, provider: "demo" }), { status: 200, headers: { "Content-Type": "application/json" } }); };
   const client = new MultiFileApiClient("http://localhost:3000", async () => "desktop-token", validFetch);
@@ -80,6 +90,23 @@ test("desktop API calls require a session, send bearer auth, and reject malforme
   assert.deepEqual(await signedOut.plan(requestBody), { ok: false, error: "Sign in before using multi-file Observer." }); assert.equal(called, false);
   const malformed = new MultiFileApiClient("http://localhost:3000", async () => "token", async () => new Response(JSON.stringify({ plan: { files: [{ relativePath: "../escape.ts" }] }, provider: "demo" }), { status: 200 }));
   assert.deepEqual(await malformed.plan(requestBody), { ok: false, error: "Observer returned an invalid plan." });
+});
+
+test("plan and generate send exactly the approved context package as `context`, and never send without one", async () => {
+  const approved = plan([{ operation: "update", relativePath: "src/a.ts", reason: "Update A" }]); const service = new MultiFileChangeService(data); const bases = await service.prepare(root, approved, limits);
+  const prepared = await preparedPlanRequest(); const sent: Record<string, unknown>[] = [];
+  const fetchImpl: typeof fetch = async (_input, init) => { const body = JSON.parse(String(init?.body)); sent.push(body); return new Response(JSON.stringify(body.phase === "plan" ? { plan: approved, provider: "demo" } : { changeSet: set(approved, bases), provider: "demo" }), { status: 200 }); };
+  const client = new MultiFileApiClient("http://localhost:3000", async () => "token", fetchImpl);
+  const common = { provider: "demo" as const, storeHistory: false, userRequest: "Update the behavior", limits, context: prepared };
+  assert.equal((await client.plan(common)).ok, true); assert.equal((await client.generate({ ...common, plan: approved, fileBases: bases })).ok, true);
+  assert.equal(sent.length, 2);
+  for (const body of sent) { assert.deepEqual(body.context, prepared.contextPackage); assert.equal("contextPackage" in (body.context as object), false); assert.equal(body.client, "desktop"); assert.equal(body.userRequest, "Update the behavior"); assert.deepEqual(body.limits, limits); }
+  assert.equal(sent[0].phase, "plan"); assert.equal(sent[1].phase, "generate"); assert.deepEqual(sent[1].plan, approved); assert.deepEqual(sent[1].fileBases, bases);
+  // A prepared request without its package is refused locally: nothing is sent.
+  sent.length = 0; const { contextPackage: _dropped, ...noPackage } = prepared;
+  const refusedPlan = await client.plan({ ...common, context: noPackage as ObserverRequest }); const refusedGenerate = await client.generate({ ...common, context: noPackage as ObserverRequest, plan: approved, fileBases: bases });
+  for (const refused of [refusedPlan, refusedGenerate]) { assert.equal(refused.ok, false); assert.match((refused as { error: string }).error, /no approved context package/); }
+  assert.equal(sent.length, 0);
 });
 
 test("review UI requires whole-set approval and never runs verification automatically", () => {

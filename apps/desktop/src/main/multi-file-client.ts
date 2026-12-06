@@ -6,6 +6,8 @@ function safeBaseUrl(value: string): string | null {
   try { const url = new URL(value); const local = ["localhost", "127.0.0.1"].includes(url.hostname); if ((url.protocol !== "https:" && !(local && url.protocol === "http:")) || url.username || url.password) return null; return url.toString().replace(/\/$/, ""); } catch { return null; }
 }
 
+const MISSING_CONTEXT = "The multi-file request has no approved context package. Preview the request again; nothing was sent.";
+
 export class MultiFileApiClient {
   private readonly baseUrl: string | null;
   private readonly getAccessToken: () => Promise<string | null>;
@@ -23,13 +25,17 @@ export class MultiFileApiClient {
     } catch (error) { return { ok: false, error: error instanceof DOMException && error.name === "AbortError" ? "The multi-file Observer request timed out." : "Unable to reach the Observer backend." }; }
     finally { clearTimeout(timeout); }
   }
+  // The prepared request (an ObserverRequest) carries the approved context package. The backend schema expects exactly
+  // that package as `context`, not the whole request, so both phases send `context.contextPackage` unchanged.
   async plan(request: MultiFilePlanRequest) {
-    const result = await this.request({ ...request, phase: "plan" }); if (!result.ok) return result;
+    const contextPackage = request.context?.contextPackage; if (!contextPackage) return { ok: false as const, error: MISSING_CONTEXT };
+    const result = await this.request({ ...request, context: contextPackage, phase: "plan" }); if (!result.ok) return result;
     const payload = result.value as { plan?: unknown; provider?: unknown }; const plan = parseMultiFilePlan(payload?.plan, request.limits);
     return plan && OBSERVER_PROVIDERS.includes(payload.provider as never) ? { ok: true as const, value: { plan, provider: payload.provider as typeof request.provider } } : { ok: false as const, error: "Observer returned an invalid plan." };
   }
   async generate(request: MultiFileGenerateRequest) {
-    const result = await this.request({ ...request, phase: "generate" }); if (!result.ok) return result;
+    const contextPackage = request.context?.contextPackage; if (!contextPackage) return { ok: false as const, error: MISSING_CONTEXT };
+    const result = await this.request({ ...request, context: contextPackage, phase: "generate" }); if (!result.ok) return result;
     const payload = result.value as { changeSet?: unknown; provider?: unknown }; const changeSet = validateMultiFileChangeSet(payload?.changeSet, request.plan, request.fileBases, request.limits);
     return changeSet && OBSERVER_PROVIDERS.includes(payload.provider as never) ? { ok: true as const, value: { changeSet, provider: payload.provider as typeof request.provider } } : { ok: false as const, error: "Observer returned an invalid change set." };
   }
