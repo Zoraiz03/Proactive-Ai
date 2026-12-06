@@ -6,7 +6,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { decrypt } from "@/lib/server/crypto";
 import { formatUntrustedProjectContext, ProjectContextSchema, safeProjectContextMetadata } from "@/lib/server/project-context";
 import { getProviderStructuredJson, ProviderError, type Provider } from "@/lib/server/providers";
-import { createTrustedChangeSet, createTrustedPlan, MultiFileBaseSchema, MultiFileLimitsSchema, MultiFilePlanSchema } from "@/lib/server/multi-file-change";
+import { checkTrustedChangeSet, createTrustedPlan, MultiFileBaseSchema, MultiFileLimitsSchema, MultiFilePlanSchema } from "@/lib/server/multi-file-change";
 
 const ProviderSchema = z.enum(["gemini", "deepseek", "openai", "anthropic", "groq", "demo"]);
 const ModelForProvider = { gemini: "gemini-3.5-flash", openai: "gpt-4o-mini", deepseek: "deepseek-chat", anthropic: "claude-haiku-4-5-20251001", groq: "openai/gpt-oss-120b", demo: "demo-local" } as const;
@@ -75,8 +75,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ plan, provider: body.provider });
     }
     const raw = body.provider === "demo" ? demoChangeSet(body) : await getProviderStructuredJson(body.provider, key, generationPrompt(body), body.model);
-    const changeSet = createTrustedChangeSet(raw, body.plan, body.fileBases, body.limits);
-    if (!changeSet) return NextResponse.json({ error: "Observer returned an invalid, inconsistent, or oversized change set." }, { status: 502 });
+    const checked = checkTrustedChangeSet(raw, body.plan, body.fileBases, body.limits);
+    if (!checked.ok) {
+      // Diagnostic only: category, change number/field and counts. Never file text, proposed code, provider output or hashes.
+      console.error("[multi-file-change] change set rejected:", checked.category, checked.reason);
+      return NextResponse.json({ error: `Observer returned an invalid, inconsistent, or oversized change set. ${checked.reason}` }, { status: 502 });
+    }
+    const changeSet = checked.value;
     if (body.storeHistory) await logMetadata(authenticated.supabase, authenticated.user.id, body.provider, body.context.activeFile.fileName, { trigger: "manual", client: "desktop", action: "plan_multi_file", phase: "change_set_generated", provider: body.provider, model: body.model ?? ModelForProvider[body.provider], planId: body.plan.planId, changeSetId: changeSet.changeSetId, fileCount: changeSet.changes.length, updateCount: changeSet.changes.filter((change) => change.operation === "update").length, createCount: changeSet.changes.filter((change) => change.operation === "create").length, generatedBytes: changeSet.changes.reduce((sum, change) => sum + Buffer.byteLength(change.proposedContent, "utf8"), 0), durationMs: Date.now() - startedAt });
     return NextResponse.json({ changeSet, provider: body.provider });
   } catch (error) {
