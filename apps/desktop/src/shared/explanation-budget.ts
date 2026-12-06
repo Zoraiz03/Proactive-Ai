@@ -1,6 +1,7 @@
 import type { ProjectContextPackage } from './project-context.ts';
 import type { ExplanationInput } from './explanation.ts';
 import { EXPLANATION_LIMITS } from './explanation.ts';
+import { OBSERVER_MODELS } from './observer-budget.ts';
 
 type ExplainContext = Pick<ProjectContextPackage, 'items' | 'limits'> & {intent:{mode:string;instruction:string}; standalone?: boolean; activeFile?: {relativePath:string;fileName:string}; cursor?: {line:number;column:number}};
 
@@ -9,10 +10,15 @@ export const EXPLAIN_BUDGET = { maximumCodeCharacters: 20000, contextTokens: 640
 // Official capacity references and alias caveats: docs/CONTEXT_PIPELINE_AUDIT.md.
 export const EXPLAIN_MODELS = {
  openai: { model: 'gpt-4o-mini', context: 128000, output: 16384 },
- gemini: { model: 'gemini-2.5-flash', context: 1048576, output: 65536 },
+ // Model ID comes from the shared Observer table, so Settings, preview and dispatch agree.
+ // Google lists 1,048,576 input / 65,536 output tokens for gemini-3.5-flash; requests are routed to
+ // gemini-3.6-flash, documented with the same limits. Explain's own ceilings above still apply.
+ gemini: { model: OBSERVER_MODELS.gemini.model, context: 1048576, output: 65536 },
  anthropic: { model: 'claude-haiku-4-5-20251001', context: 200000, output: 64000 },
  // Discontinued 2026-07-24 per official changelog. No guessed capacity or silent migration.
  deepseek: { model: 'deepseek-chat', context: 0, output: 0 },
+ // Groq's reasoning model: reasoning tokens share the completion limit. Explain's own 6,000-token ceiling still applies.
+ groq: { model: OBSERVER_MODELS.groq.model, context: 131072, output: 32768 },
  demo: { model: 'demo-local', context: 64000, output: 6000 },
 } as const;
 export type ExplainProvider = keyof typeof EXPLAIN_MODELS;

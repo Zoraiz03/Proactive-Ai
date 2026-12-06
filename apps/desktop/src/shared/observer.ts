@@ -33,6 +33,7 @@ export const OBSERVER_PROVIDERS = [
   "deepseek",
   "openai",
   "anthropic",
+  "groq",
   "demo",
 ] as const;
 
@@ -80,6 +81,7 @@ export const OBSERVER_PROVIDER_LABELS: Readonly<Record<ObserverProvider, string>
   deepseek: "DeepSeek",
   openai: "ChatGPT",
   anthropic: "Claude",
+  groq: "Groq",
   demo: "Demo (offline)",
 };
 

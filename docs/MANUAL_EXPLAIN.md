@@ -20,14 +20,14 @@ real-provider answer quality has not been evaluated. No paid API calls were made
    **Copy answer** for the latest answer. Examples are text only; Explain offers
    no edit, Apply, save, or execution action.
 5. Enter **Why does this return undefined?** (or another relevant question) beneath
-   the answer and click **Ask follow-up**. It reuses the approved code snapshot and
+   the answer and click **Send**. It reuses the approved code snapshot and
    bounded recent messages. No new file contents are silently gathered.
 6. Edit the source. The conversation should say **Based on an older source
    snapshot**. Further questions still use the old snapshot. On that file, choose
    **Explain**, then **Refresh through context preview** to explicitly review and
    approve current code. Refresh starts a new conversation.
 7. During a request, click **Cancel request**. Clear with
-   **New explanation / Clear conversation**, or switch/close the project. Late
+   **New request**, or switch/close the project. Late
    replies must not recreate the cleared conversation. Cancellation stops waiting
    and aborts the client request; an already-sent provider request may still finish.
 
@@ -35,6 +35,16 @@ The response asks for an overview, important logic, inputs/outputs, assumptions,
 pitfalls, and a small example when useful. It should scale detail to complexity,
 distinguish evidence from assumptions, and ask for missing context. These are
 prompt requirements, not demonstrated model-accuracy guarantees.
+
+## Result layout
+
+When an answer arrives it opens in a result pane beside the source (the editor stays mounted, so
+selection and unsaved edits are untouched). The Observer sidebar swaps the Explain form for a compact
+request summary with **New request** (the existing clear flow). **Close** only hides the pane;
+**Reopen explanation** restores the same thread and unsent follow-up with no API call. The split follows
+the editor's own width: under about 640 px it becomes **← Source / Explanation** tabs inside the editor
+area. Pin is not implemented. Code: `EditorSplit.tsx`, `ExplanationPane.tsx`, `ExplanationSummary.tsx`,
+`explanation-display.ts`, and the `open`/`draft` state in `useExplanation.ts` (renderer-only).
 
 ## Privacy and limits
 

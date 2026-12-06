@@ -31,7 +31,7 @@ export function registerSettingsIpc(
       typeof value.apiKey === "string" && value.apiKey.trim().length > 0 && value.apiKey.length <= 500 && typeof value.verify === "boolean";
     return trusted(event) && valid ? client.saveApiKey({ ...value, apiKey: value.apiKey.trim() }) : { ok: false, error: "Invalid API-key request." };
   });
-  ipcMain.handle(SETTINGS_CHANNELS.deleteKey, (event, provider: unknown) => trusted(event) && typeof provider === "string" && ["gemini", "openai", "deepseek", "anthropic"].includes(provider)
+  ipcMain.handle(SETTINGS_CHANNELS.deleteKey, (event, provider: unknown) => trusted(event) && typeof provider === "string" && ["gemini", "openai", "deepseek", "anthropic", "groq"].includes(provider)
     ? client.deleteApiKey(provider as Exclude<ObserverProvider, "demo">) : { ok: false, error: "Invalid provider." });
   ipcMain.handle(SETTINGS_CHANNELS.clearObserverHistory, (event) => local(event, async () => { await clearLocalObserverHistory(userDataPath); }));
   ipcMain.handle(SETTINGS_CHANNELS.getWorkspaceTabs, (event, workspaceId: string) => local(event, () => tabStore.get(workspaceId)));

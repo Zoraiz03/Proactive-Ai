@@ -1,5 +1,5 @@
 import { OBSERVER_MODELS, assertObserverPromptBudget, observerTelemetry } from "../../../apps/desktop/src/shared/observer-budget.ts";
-import { explanationBudget, explanationData, EXPLAIN_BUDGET, estimateExplainTokens } from "../../../apps/desktop/src/shared/explanation-budget.ts";
+import { explanationBudget, explanationData, EXPLAIN_BUDGET, EXPLAIN_MODELS, estimateExplainTokens } from "../../../apps/desktop/src/shared/explanation-budget.ts";
 import {IMPROVE_CODE_LIMITS,validImproveSuggestion,type ImproveCodeContext,type ImproveOutcome} from "../../../apps/desktop/src/shared/improve-code.ts";
 import { FIX_CODE_LIMITS, editWithinFixScope, validFixSuggestion, type FixCodeContext, type FixCodeOutcome } from "../../../apps/desktop/src/shared/fix-code.ts";
 import { EXPLANATION_LIMITS, type ExplanationInput } from "../../../apps/desktop/src/shared/explanation.ts";
@@ -17,6 +17,7 @@ export type Provider =
   | "openai"
   | "deepseek"
   | "anthropic"
+  | "groq"
   | "demo";
 
 export interface SuggestContext {
@@ -415,6 +416,26 @@ async function suggestWithGemini(apiKey: string, ctx: SuggestContext, model = "g
   );
 }
 
+/** Groq is a fixed endpoint (never user-configurable) that speaks the OpenAI chat-completions protocol. */
+export const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
+
+/**
+ * Groq's gpt-oss reasoning model spends the completion limit on reasoning too. The shared 8,192 / Explain 32,768
+ * figures are ceilings only: a feature's own lower budget (Explain 6,000, Fix, Improve) always wins.
+ */
+export function groqCompletionLimit(ctx: SuggestContext) {
+  const ceiling = isManualCodeExplanation(ctx) ? EXPLAIN_MODELS.groq.output : OBSERVER_MODELS.groq.outputTokens;
+  return Math.min(responseBudget(ctx) ?? ceiling, ceiling);
+}
+
+/** A cut-off or empty reasoning response must never reach a parser that could offer an edit. */
+export function assertCompleteChatCompletion(provider: string, choice: { message?: { content?: string | null }; finish_reason?: string } | undefined) {
+  if (choice?.finish_reason === "length")
+    throw new ProviderError(`${provider} output limit`, `${provider} reached its output limit before finishing (reasoning counts toward it). No partial answer or edit was used. Ask a narrower request.`);
+  if (typeof choice?.message?.content !== "string" || !choice.message.content.trim())
+    throw new ProviderError(`${provider} empty response`, `${provider} returned an empty response (it may have used its output limit on reasoning). Nothing was changed. Try again with a narrower request.`);
+}
+
 async function suggestWithOpenAICompatible(
   apiKey: string,
   ctx: SuggestContext,
@@ -435,11 +456,12 @@ async function suggestWithOpenAICompatible(
       ],
       response_format: { type: "json_object" },
       ...(ctx.liveObserver ? { temperature: 0 } : {}),
-      ...(responseBudget(ctx) ? (label === "DeepSeek" ? { max_tokens: responseBudget(ctx) } : { max_completion_tokens: responseBudget(ctx) }) : {}),
+      ...(label === "Groq" ? { reasoning_effort: "low", max_completion_tokens: groqCompletionLimit(ctx) } : responseBudget(ctx) ? (label === "DeepSeek" ? { max_tokens: responseBudget(ctx) } : { max_completion_tokens: responseBudget(ctx) }) : {}),
     }),
   });
   if (!res.ok) throw providerError(res.status, label, await res.text());
   const data = await res.json();
+  if (label === "Groq") assertCompleteChatCompletion(label, data.choices?.[0]);
   if (ctx.liveObserver) return parseLiveResponse(data.choices?.[0]?.message?.content ?? '', fallbackReason, ctx, data.choices?.[0]?.finish_reason);
   if (isImproveCode(ctx)) return parseImproveCode(data.choices?.[0]?.message?.content ?? '',ctx,data.choices?.[0]?.finish_reason);
   if (isFixCode(ctx)) return parseFixCode(data.choices?.[0]?.message?.content ?? '',ctx,data.choices?.[0]?.finish_reason);
@@ -518,7 +540,7 @@ async function getSuggestionUnchecked(
   }
   const allowedModel: Record<Provider, string> = {
     gemini: "gemini-3.5-flash", openai: "gpt-4o-mini", deepseek: "deepseek-chat",
-    anthropic: "claude-haiku-4-5-20251001", demo: "demo-local",
+    anthropic: "claude-haiku-4-5-20251001", groq: "openai/gpt-oss-120b", demo: "demo-local",
   };
   const model = requestedModel === allowedModel[provider] ? requestedModel : allowedModel[provider];
   switch (provider) {
@@ -538,6 +560,8 @@ async function getSuggestionUnchecked(
       });
     case "anthropic":
       return suggestWithAnthropic(apiKey!, ctx, model);
+    case "groq":
+      return suggestWithOpenAICompatible(apiKey!, ctx, { baseUrl: GROQ_BASE_URL, model, label: "Groq" });
     case "demo":
       return suggestWithDemo(ctx);
     default:
@@ -565,7 +589,7 @@ export async function getProviderStructuredJson(
 ): Promise<unknown> {
   const allowedModel: Record<Provider, string> = {
     gemini: "gemini-3.5-flash", openai: "gpt-4o-mini", deepseek: "deepseek-chat",
-    anthropic: "claude-haiku-4-5-20251001", demo: "demo-local",
+    anthropic: "claude-haiku-4-5-20251001", groq: "openai/gpt-oss-120b", demo: "demo-local",
   };
   const model = requestedModel === allowedModel[provider] ? requestedModel : allowedModel[provider];
   let response: Response;
@@ -579,12 +603,14 @@ export async function getProviderStructuredJson(
     if (!response.ok) throw providerError(response.status, "Claude", await response.text());
     const data = await response.json(); return JSON.parse(data.content?.[0]?.text ?? "");
   }
-  if (provider === "openai" || provider === "deepseek") {
-    const baseUrl = provider === "openai" ? "https://api.openai.com/v1" : "https://api.deepseek.com";
-    const label = provider === "openai" ? "ChatGPT" : "DeepSeek";
-    response = await fetch(`${baseUrl}/chat/completions`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` }, body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], response_format: { type: "json_object" } }) });
+  if (provider === "openai" || provider === "deepseek" || provider === "groq") {
+    const baseUrl = provider === "openai" ? "https://api.openai.com/v1" : provider === "groq" ? GROQ_BASE_URL : "https://api.deepseek.com";
+    const label = provider === "openai" ? "ChatGPT" : provider === "groq" ? "Groq" : "DeepSeek";
+    response = await fetch(`${baseUrl}/chat/completions`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` }, body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], response_format: { type: "json_object" }, ...(provider === "groq" ? { reasoning_effort: "low", max_completion_tokens: OBSERVER_MODELS.groq.outputTokens } : {}) }) });
     if (!response.ok) throw providerError(response.status, label, await response.text());
-    const data = await response.json(); return JSON.parse(data.choices?.[0]?.message?.content ?? "");
+    const data = await response.json();
+    if (provider === "groq") assertCompleteChatCompletion(label, data.choices?.[0]);
+    return JSON.parse(data.choices?.[0]?.message?.content ?? "");
   }
   throw new ProviderError("demo structured request handled locally", "Demo multi-file requests are handled locally.");
 }

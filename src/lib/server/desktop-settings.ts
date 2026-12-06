@@ -1,11 +1,12 @@
 import { z } from "zod";
 
-export const ProviderSchema = z.enum(["gemini", "openai", "deepseek", "anthropic", "demo"]);
+export const ProviderSchema = z.enum(["gemini", "openai", "deepseek", "anthropic", "groq", "demo"]);
 export const ModelByProvider = {
   gemini: ["gemini-3.5-flash"],
   openai: ["gpt-4o-mini"],
   deepseek: ["deepseek-chat"],
   anthropic: ["claude-haiku-4-5-20251001"],
+  groq: ["openai/gpt-oss-120b"],
   demo: ["demo-local"],
 } as const;
 

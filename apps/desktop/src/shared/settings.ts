@@ -5,7 +5,7 @@ import type { AssistPreset } from "./proactive-insights.ts";
 import type { DocumentationConfidence, RelationshipDecision } from "./documentation-impact.ts";
 
 const CODE_SETTING_MODES = ["explain", "fix_error", "improve_code", "continue_code", "generate_tests"] as const;
-const SETTING_PROVIDERS = ["gemini", "openai", "deepseek", "anthropic", "demo"] as const;
+const SETTING_PROVIDERS = ["gemini", "openai", "deepseek", "anthropic", "groq", "demo"] as const;
 
 export const SETTINGS_VERSION = 8;
 
@@ -175,6 +175,7 @@ export const PROVIDER_MODELS: Readonly<Record<ObserverProvider, readonly string[
   openai: ["gpt-4o-mini"],
   deepseek: ["deepseek-chat"],
   anthropic: ["claude-haiku-4-5-20251001"],
+  groq: ["openai/gpt-oss-120b"],
   demo: ["demo-local"],
 };
 

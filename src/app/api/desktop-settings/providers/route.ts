@@ -3,10 +3,10 @@ import { authenticateApiRequest } from "@/lib/supabase/request-auth";
 import { createServiceClient } from "@/lib/supabase/service";
 import { ModelByProvider } from "@/lib/server/desktop-settings";
 
-const labels = { gemini: "Gemini", openai: "OpenAI", deepseek: "DeepSeek", anthropic: "Anthropic", demo: "Demo (offline)" } as const;
+const labels = { gemini: "Gemini", openai: "OpenAI", deepseek: "DeepSeek", anthropic: "Anthropic", groq: "Groq", demo: "Demo (offline)" } as const;
 const environmentAvailability = () => ({
   gemini: Boolean(process.env.GEMINI_API_KEY), openai: Boolean(process.env.OPENAI_API_KEY),
-  deepseek: Boolean(process.env.DEEPSEEK_API_KEY), anthropic: Boolean(process.env.ANTHROPIC_API_KEY), demo: true,
+  deepseek: Boolean(process.env.DEEPSEEK_API_KEY), anthropic: Boolean(process.env.ANTHROPIC_API_KEY), groq: Boolean(process.env.GROQ_API_KEY), demo: true,
 });
 
 export async function GET(request: Request) {

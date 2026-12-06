@@ -3,10 +3,11 @@ import { flushMemoryCapture, markMemoryOrigin } from './engine/edit-capture';
 import ImproveCodeCard from "./ImproveCodeCard";
 import {improveScopeLabel} from "../../shared/improve-code";
 import { useFixCode } from "./useFixCode";
-import FixCodeCard from "./FixCodeCard";
+import FixReviewPane from "./FixReviewPane";
+import FixSummary from "./FixSummary";
+import { useFixReview } from "./useFixReview";
 import { editWithinFixScope, fixScopeLabel, fixRunVersionMessage } from "../../shared/fix-code";
 import { useExplanation } from "./useExplanation";
-import ExplanationConversation from "./ExplanationConversation";
 import { createLiveEditReporter, liveBlockReason } from "./live-editor-events";
 import { LIVE_CONFIG, LIVE_OFF, type LiveState, type LiveEdit } from "../../shared/live-observer";
 import LiveObserverCard from "./LiveObserverCard";
@@ -68,6 +69,10 @@ import GitDiffViewer from "./GitDiffViewer";
 import ContextPreview from "./ContextPreview";
 import { explanationPreviewMatches } from "../../shared/explanation";
 import ExplainScopePicker from "./ExplainScopePicker";
+import EditorSplit from "./EditorSplit";
+import ExplanationPane from "./ExplanationPane";
+import ExplanationSummary from "./ExplanationSummary";
+import { explanationDisplay } from "./explanation-display";
 import { useExplainFunctionScope } from "./useExplainFunctionScope";
 import { resolveExplainInput, explainCodeLimit, type ExplainScopeChoice } from "../../shared/explain-input";
 import { isStandaloneExplainContext } from "../../shared/project-context";
@@ -1940,14 +1945,15 @@ export default function App({ user, onSignOut }: AppProps) {
     setContextPreviewRequest(prepared.value);
   }, [activeObserverMode, activeTab, appendOutput, askStandaloneExplain, explainInput.scope, improve, fix, explanation, observerEditReview, observerRequest, observerSuggestion]);
 
-  const reviewFixCorrection = useCallback(async () => {
-    const result=fix.result;if(!result?.suggestion.edit||!result.request.editBase||fix.stale)return;
-    const generation=fix.epoch.current;
-    const tab=tabsRef.current.find(t=>t.file.relativePath===result.request.editBase!.targetRelativePath);if(!tab)return;
-    const validated=validateAndBuildProposedEdit(result.suggestion.edit,result.request.editBase,tab.draft,await sha256Text(tab.draft));
-    if(generation!==fix.epoch.current || tabsRef.current.find(t=>t.file.relativePath===result.request.editBase!.targetRelativePath)?.draft!==tab.draft)return;
-    setObserverEditReview({request:result.request,suggestion:result.suggestion,originalContent:tab.draft,proposedContent:validated.ok?validated.value.proposedContent:tab.draft,contextSummary:fixScopeLabel(result.request),...(!validated.ok?{staleMessage:validated.message}:{})});
-  },[fix]);
+  // Fix Code: the review is built automatically from the result through the production validator (see useFixReview).
+  // It is keyed on the result object, so re-rendering never reopens a closed pane, recreates a rejected review or
+  // records a second outcome. Accept/Reject below are the original apply and dismissal paths, unchanged.
+  useFixReview(fix, (path) => tabsRef.current.find((tab) => tab.file.relativePath === path)?.draft, setObserverEditReview);
+  const [fixRefreshTick, setFixRefreshTick] = useState(0);
+  const refreshFixReview = useCallback(() => { setObserverEditReview((current) => current?.request.fixCode ? null : current); setFixRefreshTick((tick) => tick + 1); }, []);
+  // Runs after the review state is cleared so askObserver sees fresh state; the pre-send Context Preview still opens.
+  useEffect(() => { if (fixRefreshTick > 0) void askObserver(true); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fixRefreshTick]);
   const reviewImprovement = useCallback(async () => {
     const result=improve.result;if(!result?.suggestion.edit||!result.request.editBase||improve.stale)return;
     const generation=improve.epoch.current;
@@ -2221,7 +2227,8 @@ export default function App({ user, onSignOut }: AppProps) {
   }, [dismissObserver, observerStatus, observerSuggestion]);
 
   useEffect(() => {
-    if (!observerEditReview) return;
+    // Fix Code reviews live in a pane beside the source; Escape there only hides it, and Escape in the editor leaves the proposal alone.
+    if (!observerEditReview || observerEditReview.request.fixCode) return;
     const closeReview = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -2732,6 +2739,23 @@ export default function App({ user, onSignOut }: AppProps) {
     setPaneSize(pane, paneSizes[pane] + (event.key === increaseKey ? 8 : -8));
   };
 
+  // ── Result panes beside the source ─────────────────────────────────────────────────────────────────
+  // Manual Explain and Fix Code present their results in the editor workspace, next to the code they are about.
+  // • Wide editor: source left, pane right, resizable. Narrow editor: "Source / result" tabs inside the editor area.
+  // • <EditorSplit> keeps the editor in one stable React position, so Monaco is never remounted and the
+  //   selection, cursor, scroll and unsaved drafts survive opening, closing and resizing.
+  // • Visibility is renderer-only (`open` in useExplanation / useFixCode): Close hides, Reopen restores the same
+  //   result with no provider request. Explain and Fix cannot be active together (asks are mutually exclusive).
+  const explanationStale = explanation.snapshot ? !tabs.some(tab => tab.file.relativePath === explanation.snapshot?.path && tab.draft === explanation.snapshot.content && tab.availability === "available" && !tab.externalConflict) : false;
+  const explanationPane = explanation.request && explanation.open && explanation.result ? <ExplanationPane request={explanation.request} result={explanation.result} busy={explanation.busy} error={explanation.error}
+    stale={explanationStale} draft={explanation.draft} onDraftChange={explanation.setDraft} onFollowup={explanation.followup} onCancel={explanation.cancel} onClose={explanation.close}
+    onRefresh={activePath === explanation.snapshot?.path && activeObserverMode === "explain" && observerRequest ? () => void askObserver(true) : undefined} /> : null;
+  const fixPane = fix.request && fix.open && fix.result ? <FixReviewPane result={fix.result} review={observerEditReview?.request.fixCode ? observerEditReview : null} busy={fix.busy} error={fix.error} stale={fix.stale} applying={applyingObserverEdit}
+    settings={localSettings.editor} theme={editorTheme} onAccept={() => void acceptObserverEdit()} onReject={() => { if (observerEditReview?.request.fixCode) rejectObserverEdit(); else fix.clear(); }} onClose={fix.close} onCancel={fix.cancel} onClarify={fix.clarify}
+    onRefresh={activePath === fix.request.editBase?.targetRelativePath ? refreshFixReview : undefined} /> : null;
+  const editorPane = fixPane ?? explanationPane;
+  const explanationPaneTitle = fix.request && fixPane ? `Fix Code · ${(fix.request.editBase?.targetRelativePath ?? "file").split("/").at(-1)}` : explanation.request ? `Explanation · ${explanationDisplay(explanation.request).source}` : "Explanation";
+
   const layoutStyle = {
     "--sidebar-width": `${paneSizes.sidebar}px`,
     "--observer-width": `${paneSizes.observer}px`,
@@ -2820,7 +2844,8 @@ export default function App({ user, onSignOut }: AppProps) {
 
         <main className="panel editor-panel">
           <EditorPanelHeader openFileCount={tabs.length} />
-          {!workspaceOpen ? (
+          <EditorSplit paneTitle={explanationPaneTitle} pane={editorPane} source={
+          !workspaceOpen ? (
             <WelcomeScreen
               onBeforeOpen={canOpenWorkspace}
               onWorkspaceOpened={clearWorkspaceTabs}
@@ -2862,7 +2887,7 @@ export default function App({ user, onSignOut }: AppProps) {
               onEdit={() => { setMultiFilePlan(null); setMultiFileBases(null); setObserverFocusToken((value) => value + 1); }}
               onCancel={() => { recordMultiFileOutcome({ storeHistory: syncedSettings.storeSuggestionHistory, phase: "plan", outcome: "rejected", provider: observerProvider, planId: multiFilePlan.planId, fileCount: multiFilePlan.files.length, updateCount: multiFilePlan.files.filter((item) => item.operation === "update").length, createCount: multiFilePlan.files.filter((item) => item.operation === "create").length, changedLines: 0, durationMs: 0 }); setMultiFilePlan(null); setMultiFileBases(null); setMultiFileError(null); }}
             />
-          ) : observerEditReview ? (
+          ) : observerEditReview && !observerEditReview.request.fixCode ? (
             <ObserverEditReview
               review={observerEditReview}
               settings={localSettings.editor}
@@ -2925,7 +2950,7 @@ export default function App({ user, onSignOut }: AppProps) {
             editorSettings={localSettings.editor}
             editorTheme={editorTheme}
           />
-          )}
+          )} />
         </main>
 
         <button type="button" className="pane-resizer observer-resizer" role="separator" aria-label="Resize Observer panel" aria-orientation="vertical" aria-valuemin={PANE_LIMITS.observer.min} aria-valuemax={PANE_LIMITS.observer.max} aria-valuenow={paneSizes.observer} onPointerDown={(event) => beginPaneResize("observer", event)} onKeyDown={(event) => handlePaneResizeKey("observer", event)} />
@@ -2937,9 +2962,9 @@ export default function App({ user, onSignOut }: AppProps) {
               onRefresh={!observerEditReview && activeObserverMode==='improve_code' && activePath===improve.request.editBase?.targetRelativePath?()=>void askObserver(true):undefined}
               onFix={()=>{improve.clear();setObserverMode('fix_error');setFixProblem('');setObserverError(null);appendOutput('Fix Code selected. Use Ask Observer to review its current scope before sending; no context was sent automatically.');}} />}
             fixProblem={fixProblem} onFixProblemChange={setFixProblem}
-            fixCard={fix.request && <FixCodeCard request={fix.request} result={fix.result} busy={fix.busy} error={fix.error} stale={fix.stale} onClarify={fix.clarify} onClear={()=>{fix.clear();setObserverEditReview(current=>current?.request.fixCode?null:current);}} onCancel={fix.cancel}
-              onRefresh={!observerEditReview && activeObserverMode==='fix_error' && activePath===fix.request.editBase?.targetRelativePath ? ()=>void askObserver(true):undefined}
-              onReview={()=>void reviewFixCorrection()} />}
+            fixCard={fix.request && <FixSummary request={fix.request} result={fix.result} busy={fix.busy} error={fix.error} stale={fix.stale} paneOpen={fix.open}
+              onReopen={fix.reopen} onClear={() => { fix.clear(); setObserverEditReview((current) => current?.request.fixCode ? null : current); }} onCancel={fix.cancel}
+              onRefresh={activeObserverMode === "fix_error" && activePath === fix.request.editBase?.targetRelativePath ? refreshFixReview : undefined} onUndo={() => void undoObserverChange()} canUndo={Boolean(activeTab && openedWorkspace)} />}
             fixVerificationCard={fixApplied && <section className="observer-suggestion explanation-conversation" aria-label="Fix Code verification"><strong>Applied {fixApplied.action ?? "Fix Code"} change · unverified</strong><p>{fixVerification}</p><small>Only this source version is associated with a run; dependencies and other behavior are not proven correct.</small><div className="observer-actions">{activePath===fixApplied.path && activeTab && runSupport(activeTab.file.name)==='supported' && <button disabled={runOutput?.status==='running'} onClick={()=>void runCurrentFile(fixApplied.hash)}>Run again</button>}<button disabled={activePath!==fixApplied.path} onClick={()=>void undoObserverChange()}>Undo {fixApplied.action ?? "Fix Code"} change</button><button onClick={()=>setFixApplied(null)}>Dismiss verification</button></div></section>}
             explainScopeControl={<ExplainScopePicker resolution={explainInput} value={explainScope} onChange={setExplainScope} disabled={observerStatus === "thinking" || Boolean(explanation.request || contextPreviewRequest)} />}
             explainTextLimit={explainInput.textLimit}
@@ -2947,10 +2972,8 @@ export default function App({ user, onSignOut }: AppProps) {
             askDisabledReason={explainAskReason}
             explainQuestion={explainQuestion}
             onExplainQuestionChange={setExplainQuestion}
-            explanationCard={explanation.request && <ExplanationConversation request={explanation.request} result={explanation.result} busy={explanation.busy} error={explanation.error}
-              stale={explanation.snapshot ? !tabs.some(tab => tab.file.relativePath === explanation.snapshot?.path && tab.draft === explanation.snapshot.content && tab.availability === "available" && !tab.externalConflict) : false}
-              onFollowup={explanation.followup} onClear={explanation.clear} onCancel={explanation.cancel}
-              onRefresh={activePath === explanation.snapshot?.path && activeObserverMode === "explain" && observerRequest ? () => void askObserver(true) : undefined} />}
+            explanationCard={explanation.request && <ExplanationSummary request={explanation.request} result={explanation.result} busy={explanation.busy} error={explanation.error} paneOpen={explanation.open}
+              onReopen={explanation.reopen} onClear={explanation.clear} onCancel={explanation.cancel} onUndo={() => void undoObserverChange()} canUndo={Boolean(activeTab && openedWorkspace)} />}
 
             automaticRunEnabled={automaticRunState.enabled}
             liveObserverCard={<LiveObserverCard onAsk={() => void askObserver()} canAsk={!improve.request && !fix.request && !explanation.request && syncedSettings.observerEnabled && Boolean(observerRequest) && observerStatus === "idle" && !observerSuggestion && !observerEditReview && !contextPreviewRequest} state={liveState} provider={observerProvider} available={workspaceOpen && settingsLoaded} onState={setLiveState} onReview={() => void reviewLiveSuggestion()} />}

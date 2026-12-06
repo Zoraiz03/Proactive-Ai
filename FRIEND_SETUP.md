@@ -109,6 +109,8 @@ GEMINI_API_KEY=
 DEEPSEEK_API_KEY=
 OPENAI_API_KEY=
 ANTHROPIC_API_KEY=
+# Optional: Groq (desktop Observer only; uses openai/gpt-oss-120b).
+GROQ_API_KEY=
 ```
 
 Do not commit `.env.local` — it holds secrets and is already git-ignored.

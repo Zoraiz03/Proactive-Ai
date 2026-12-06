@@ -5,7 +5,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { encrypt } from "@/lib/server/crypto";
 import { verifyProviderApiKey } from "@/lib/server/verify-provider-key";
 
-const PROVIDERS = ["gemini", "openai", "deepseek", "anthropic"];
+const PROVIDERS = ["gemini", "openai", "deepseek", "anthropic", "groq"];
 const Body = z.object({ apiKey: z.string().min(1).max(500), verify: z.boolean().default(false) });
 
 export async function PUT(
@@ -27,7 +27,7 @@ export async function PUT(
   const apiKey = parsed.data.apiKey.trim();
   if (parsed.data.verify) {
     try {
-      if (!(await verifyProviderApiKey(provider as "gemini" | "openai" | "deepseek" | "anthropic", apiKey))) {
+      if (!(await verifyProviderApiKey(provider as "gemini" | "openai" | "deepseek" | "anthropic" | "groq", apiKey))) {
         return NextResponse.json({ error: "The provider rejected this API key." }, { status: 400 });
       }
     } catch {

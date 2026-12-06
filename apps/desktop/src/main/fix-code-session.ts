@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { FIX_CODE_LIMITS, editWithinFixScope, validFixContext, validFixSuggestion, type FixCodeResult } from '../shared/fix-code.ts';
 import { offsetForPosition, validateAndBuildProposedEdit } from '../shared/ai-edit.ts';
+import { describeEditFailure } from '../shared/edit-failure.ts';
 import { redactContextSecrets } from '../shared/context-tray.ts';
 import { isExcludedFromAiContext } from '../shared/settings.ts';
 import type { ObserverRequest, ObserverAskResult } from '../shared/observer.ts';
@@ -106,7 +107,8 @@ export class FixCodeSession {
                     throw new Error('The proposed correction extends outside the approved scope. Select a broader scope and preview it explicitly.');
                 const valid = validateAndBuildProposedEdit(suggestion.edit, request.editBase!, session.content, currentHash);
                 if (!valid.ok)
-                    throw new Error(valid.message);
+                    // The source still equals the approved snapshot here, so a failed quotation is the proposal's fault, not the user's edit.
+                    throw new Error(describeEditFailure(valid.reason, valid.message, true));
             }
             session.request = request;
             session.question = suggestion.fixOutcome === 'clarification' ? suggestion.clarificationQuestion : undefined;

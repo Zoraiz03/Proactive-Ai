@@ -3,7 +3,7 @@ import { z } from "zod";
 const Position = z.object({ line: z.number().int().positive(), column: z.number().int().positive() }).strict();
 const Range = z.object({ start: Position, end: Position }).strict();
 export const DocumentationDraftRequestSchema = z.object({
-  provider: z.enum(["gemini", "openai", "deepseek", "anthropic", "demo"]), model: z.string().min(1).max(100).optional(), storeHistory: z.boolean(),
+  provider: z.enum(["gemini", "openai", "deepseek", "anthropic", "groq", "demo"]), model: z.string().min(1).max(100).optional(), storeHistory: z.boolean(),
   userRequest: z.string().min(1).max(1_000), relationshipId: z.string().regex(/^[a-f0-9]{24}$/), evidenceHash: z.string().regex(/^[a-f0-9]{64}$/),
   relationshipType: z.enum(["file_path", "symbol", "api_route", "package_script", "configuration_key", "project_link", "readme_setup", "test_documentation"]), confidence: z.enum(["high", "medium", "low"]),
   reference: z.string().min(1).max(500), evidence: z.string().max(1_000), codePath: z.string().min(1).max(4_096).regex(/^(?!\/)(?![A-Za-z]:[\\/])(?!.*\\)(?!.*(?:^|\/)\.\.(?:\/|$)).+$/), codeHash: z.string().regex(/^[a-f0-9]{64}$/), codeExcerpt: z.string().min(1).max(20_000),

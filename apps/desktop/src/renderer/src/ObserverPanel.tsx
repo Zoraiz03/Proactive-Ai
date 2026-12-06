@@ -165,7 +165,8 @@ export default function ObserverPanel({
       </nav>
 
       <div id={`observer-panel-${activeTab}`} className="observer-tab-panel" role="tabpanel" data-observer-panel={activeTab} aria-labelledby={`observer-tab-${activeTab}`}>
-      {activeTab === "ask" && <section className="observer-controls" aria-label="Ask Observer controls">
+      {/* While an Explain conversation exists, a compact summary replaces the tall form (mode/provider stay locked either way). */}
+      {activeTab === "ask" && !((explanationModeActive || mode === "fix_error") && conversationCard) && <section className="observer-controls" aria-label="Ask Observer controls">
         <div className="observer-request-card">
         <div className="observer-request-heading">
           <div><span>Manual request</span><h3>Create a focused request</h3></div>

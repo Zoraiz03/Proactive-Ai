@@ -8,15 +8,15 @@ import { z } from "zod";
 import { authenticateApiRequest } from "@/lib/supabase/request-auth";
 import { createServiceClient } from "@/lib/supabase/service";
 import { decrypt } from "@/lib/server/crypto";
-import { getSuggestion, ProviderError, Provider } from "@/lib/server/providers";
+import { getSuggestion, ProviderError, type Provider } from "@/lib/server/providers";
 import { ProjectContextSchema, StandaloneExplainContextSchema, formatUntrustedProjectContext, safeProjectContextMetadata } from "@/lib/server/project-context";
 import { EditBaseSchema } from "@/lib/server/ai-edit";
 
-const ProviderSchema = z.enum(["gemini", "deepseek", "openai", "anthropic", "demo"]);
+const ProviderSchema = z.enum(["gemini", "deepseek", "openai", "anthropic", "groq", "demo"]);
 const CodeModeSchema = z.enum(["explain", "fix_error", "improve_code", "continue_code", "generate_tests", "add_comments"]);
 const DocumentModeSchema = z.enum(["explain_document", "improve_writing", "summarize", "generate_readme_section"]);
 const ModeSchema = z.union([CodeModeSchema, DocumentModeSchema]);
-const ModelForProvider = { gemini: "gemini-3.5-flash", openai: "gpt-4o-mini", deepseek: "deepseek-chat", anthropic: "claude-haiku-4-5-20251001", demo: "demo-local" } as const;
+const ModelForProvider = { gemini: "gemini-3.5-flash", openai: "gpt-4o-mini", deepseek: "deepseek-chat", anthropic: "claude-haiku-4-5-20251001", groq: "openai/gpt-oss-120b", demo: "demo-local" } as const;
 
 const WebBody = z.object({
   client: z.literal("web").optional(),
@@ -165,6 +165,7 @@ const ENV_KEY: Record<Exclude<Provider, "demo">, string | undefined> = {
   deepseek: process.env.DEEPSEEK_API_KEY,
   openai: process.env.OPENAI_API_KEY,
   anthropic: process.env.ANTHROPIC_API_KEY,
+  groq: process.env.GROQ_API_KEY,
 };
 
 export async function POST(req: Request) {

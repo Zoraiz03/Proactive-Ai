@@ -11,6 +11,9 @@ export interface ObserverEditReviewState {
   proposedContent: string;
   contextSummary: string;
   staleMessage?: string;
+  /** Fix Code only: why the proposal failed validation, and whether the source still matches the approved snapshot. */
+  failure?: import("./fix-review").FixReviewState["failure"];
+  sourceUnchanged?: boolean;
 }
 
 interface Props {

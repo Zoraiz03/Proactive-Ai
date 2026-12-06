@@ -8,15 +8,15 @@ import { formatUntrustedProjectContext, ProjectContextSchema, safeProjectContext
 import { getProviderStructuredJson, ProviderError, type Provider } from "@/lib/server/providers";
 import { createTrustedChangeSet, createTrustedPlan, MultiFileBaseSchema, MultiFileLimitsSchema, MultiFilePlanSchema } from "@/lib/server/multi-file-change";
 
-const ProviderSchema = z.enum(["gemini", "deepseek", "openai", "anthropic", "demo"]);
-const ModelForProvider = { gemini: "gemini-3.5-flash", openai: "gpt-4o-mini", deepseek: "deepseek-chat", anthropic: "claude-haiku-4-5-20251001", demo: "demo-local" } as const;
+const ProviderSchema = z.enum(["gemini", "deepseek", "openai", "anthropic", "groq", "demo"]);
+const ModelForProvider = { gemini: "gemini-3.5-flash", openai: "gpt-4o-mini", deepseek: "deepseek-chat", anthropic: "claude-haiku-4-5-20251001", groq: "openai/gpt-oss-120b", demo: "demo-local" } as const;
 const Common = { client: z.literal("desktop"), provider: ProviderSchema, model: z.string().min(1).max(100).optional(), storeHistory: z.boolean(), userRequest: z.string().trim().min(3).max(500), context: ProjectContextSchema, limits: MultiFileLimitsSchema };
 const PlanBody = z.object({ ...Common, phase: z.literal("plan") }).strict();
 const GenerateBody = z.object({ ...Common, phase: z.literal("generate"), plan: MultiFilePlanSchema, fileBases: z.array(MultiFileBaseSchema).min(1).max(10) }).strict();
 const OutcomeBody = z.object({ client: z.literal("desktop"), phase: z.literal("outcome"), storeHistory: z.boolean(), provider: ProviderSchema, model: z.string().min(1).max(100).optional(), outcomePhase: z.enum(["plan", "change_set", "apply", "rollback"]), outcome: z.enum(["approved", "rejected", "accepted", "failed", "rolled_back", "rollback_conflict"]), planId: z.string().uuid().optional(), changeSetId: z.string().uuid().optional(), fileCount: z.number().int().min(0).max(10), updateCount: z.number().int().min(0).max(10), createCount: z.number().int().min(0).max(10), changedLines: z.number().int().min(0).max(10_000), durationMs: z.number().int().min(0).max(86_400_000) }).strict();
 const Body = z.discriminatedUnion("phase", [PlanBody, GenerateBody, OutcomeBody]);
 
-const ENV_KEY: Record<Exclude<Provider, "demo">, string | undefined> = { gemini: process.env.GEMINI_API_KEY, deepseek: process.env.DEEPSEEK_API_KEY, openai: process.env.OPENAI_API_KEY, anthropic: process.env.ANTHROPIC_API_KEY };
+const ENV_KEY: Record<Exclude<Provider, "demo">, string | undefined> = { gemini: process.env.GEMINI_API_KEY, deepseek: process.env.DEEPSEEK_API_KEY, openai: process.env.OPENAI_API_KEY, anthropic: process.env.ANTHROPIC_API_KEY, groq: process.env.GROQ_API_KEY };
 const secret = /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bgh[pousr]_[A-Za-z0-9]{20,}\b|\bsk-[A-Za-z0-9_-]{16,}\b|\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)\b\s*[:=]\s*["']?[^\s"']{8,}/i;
 
 async function providerKey(userId: string, provider: Provider): Promise<string | null> {

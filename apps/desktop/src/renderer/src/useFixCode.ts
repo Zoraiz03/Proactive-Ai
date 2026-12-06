@@ -14,6 +14,8 @@ export function useFixCode(workspaceId: string | undefined, tabs: readonly Sourc
   const [result, setResult] = useState<FixCodeResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Renderer-only visibility of the review pane. Hiding it never touches the main-process session or the proposal.
+  const [open, setOpen] = useState(false);
   const epoch = useRef(0), running = useRef(false), id = useRef('');
 
   const clear = useCallback(() => {
@@ -24,6 +26,7 @@ export function useFixCode(workspaceId: string | undefined, tabs: readonly Sourc
     setResult(null);
     setError('');
     setSnapshot('');
+    setOpen(false);
     onStatus('idle');
     void (action === "Improve Code" ? window.observer.improveClear() : window.observer.fixClear());
   }, [onStatus, action]);
@@ -76,6 +79,7 @@ export function useFixCode(workspaceId: string | undefined, tabs: readonly Sourc
       }
       if (response.ok) {
         setResult(response.value);
+        setOpen(true); // once per NEW result (initial answer or clarification reply), never on re-render
         onStatus('ready');
       } else {
         setError(response.error);
@@ -95,13 +99,15 @@ export function useFixCode(workspaceId: string | undefined, tabs: readonly Sourc
   };
 
   return {
-    request, result, busy, error, stale, clear, cancel, epoch,
+    request, result, busy, error, stale, open, clear, cancel, epoch,
+    close: () => setOpen(false), reopen: () => { if (request && result) setOpen(true); },
     start: async (approved: ObserverRequest, content: string) => {
       if (running.current) return;
       id.current = crypto.randomUUID();
       setRequest(approved);
       setSnapshot(content);
       setResult(null);
+      setOpen(false);
       await run(approved, () => (action === "Improve Code" ? window.observer.improveStart(id.current, approved) : window.observer.fixStart(id.current, approved)));
     },
     clarify: async (answer: string) => {

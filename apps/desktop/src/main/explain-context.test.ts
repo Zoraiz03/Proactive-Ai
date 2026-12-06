@@ -117,3 +117,23 @@ test('history is bounded by shared token reserve as well as character and messag
  assert.equal(sent[1].explanation!.messages.length,0);assert.ok(result.ok && result.value.omitted===2);
  assert.throws(()=>buildExplainContext(seed('#'+'中'.repeat(19999),{maximumCharactersPerFile:20000})),/estimated.*tokens.*reserved response tokens/);
 });
+test('Gemini default from Settings prepares the two-line index.js preview; unsupported Gemini model fails clearly',async()=>{
+ const { DEFAULT_SYNCED_SETTINGS } = await import('../shared/settings.ts');
+ const content='const student = { name: "Sara" };\nconsole.log(student.profile.name);\n';
+ const value=seed(content,{activeRelativePath:'index.js',fileName:'index.js',language:'javascript',cursorLine:2,cursorColumn:36,explainScope:'file'});
+ assert.equal(DEFAULT_SYNCED_SETTINGS.preferredProvider,'gemini');
+ const model=DEFAULT_SYNCED_SETTINGS.preferredModel;
+ const contextPackage=buildExplainContext(value);
+ const code=contextPackage.items.find(i=>i.type!=='user_instruction')!;
+ assert.match(code.content,/const student = \{ name: "Sara" \};\nconsole\.log\(student\.profile\.name\);/);
+ assert.equal(code.source.relativePath,'index.js');assert.equal(code.source.lineStart,1);
+ assert.equal(explanationBudget(contextPackage,undefined,'gemini',model).error,null);
+ // The send-time validator rechecks the model once an explanation turn is attached.
+ const { initialExplanationInput } = await import('../shared/explanation-budget.ts');
+ const prepared:ObserverRequest={...request(value),provider:'gemini',model,explanation:initialExplanationInput(contextPackage)};
+ assert.ok(validateObserverRequest(prepared),'Gemini Settings default must pass request validation');
+ for(const unsupported of ['gemini-2.5-flash','gemini-unknown']){
+  assert.match(explanationBudget(contextPackage,undefined,'gemini',unsupported).error!,/Explain model capacity is not configured\. Select the supported provider model in Settings/);
+  assert.equal(validateObserverRequest({...prepared,model:unsupported}),null);
+ }
+});

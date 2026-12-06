@@ -8,6 +8,8 @@ export const OBSERVER_MODELS = {
   openai: { model: 'gpt-4o-mini', contextTokens: 128_000, outputTokens: 8192 },
   deepseek: { model: 'deepseek-chat', contextTokens: 64_000, outputTokens: 8192 },
   anthropic: { model: 'claude-haiku-4-5-20251001', contextTokens: 200_000, outputTokens: 8192 },
+  // Groq hosts this reasoning model; reasoning tokens count against the completion limit, so 8192 is an upper bound, never a raise.
+  groq: { model: 'openai/gpt-oss-120b', contextTokens: 131_072, outputTokens: 8192 },
   demo: { model: 'demo-local', contextTokens: 128_000, outputTokens: 8192 },
 } as const;
 export function observerInputBudget(provider: keyof typeof OBSERVER_MODELS, privacyCharacters = OBSERVER_CONTEXT_CHARACTERS) {

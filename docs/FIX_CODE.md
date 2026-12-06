@@ -45,8 +45,19 @@ A completed review becomes stale when its source changes and offers an explicit
 new preview; it does not silently expand scope.
 
 Markdown and fenced code use safe rendering; raw HTML, active links and remote
-images are not executed/loaded. Corrections first require **Review correction
-diff**, then **Accept Change**. The existing structured edit contract supports one
+images are not executed/loaded. When a result arrives, a review pane opens beside the
+source in the central editor (the same split and narrow-window tabs as Explain). A
+correction is validated automatically; there is no separate "Review correction diff"
+step, and nothing is applied until you click **Accept**. The pane shows the target
+file, a concise diagnosis (the full explanation is expandable), the read-only inline
+diff of exactly what Accept will apply, then verification guidance. A clarification
+or no-problem result opens in the same pane. **Close** (or Escape inside the pane)
+only hides it; **Reopen review** in the Observer sidebar restores the same review
+without another provider request, and the source editor, its selection and unsaved
+text are never remounted. Escape in the source editor leaves the proposal alone.
+**Reject** discards the proposal through the existing dismissal path. The tall Fix
+Code form is replaced by a compact request summary while a review exists.
+The existing structured edit contract supports one
 contiguous replacement/insertion/deletion. An invalid, partial, wrong-file,
 out-of-selection or stale proposal is rejected. The model is instructed to explain
 when that contract cannot express a complete safe correction.
@@ -55,8 +66,12 @@ Apply validates the exact source hash and expected text, creates the existing
 checkpoint, validates again, and updates only the in-memory draft. Unrelated
 unsaved code stays intact; auto-save is blocked for this applied draft. **Undo Fix
 Code change** uses the existing checkpoint and refuses to overwrite newer edits.
-“New Fix Code review” in the diff closes the proposal and returns to the Observer
-controls; use Ask Observer to preview the new scope.
+**New request** in the sidebar summary closes the proposal and returns to the Observer
+controls; use Ask Observer to preview the new scope. If the source changes while a
+proposal is open, Accept is withdrawn and **Refresh Fix Code preview** (which still opens
+Context Preview first) is offered. A proposal that quotes your original text or file
+version wrongly is reported as a problem with the proposal ("Your source has not changed"),
+never as evidence that you edited the file.
 
 ## Explicit verification
 
@@ -112,8 +127,8 @@ errors, never silently accepted partial fixes.
    examples below. Answer a clarification in Observer without re-copying code.
    Check the scope stays unchanged. Edit the source during a pending request,
    cancel, clear, or switch project; no late answer may appear as current.
-6. For a correction, review the diff and confirm the buffer is unchanged until
-   **Accept Change**. Check unrelated unsaved text remains and the file is still
+6. For a correction, confirm the review opens beside the source automatically with the
+   diff visible, Close/Reopen restore it, and the buffer is unchanged until **Accept**. Check unrelated unsaved text remains and the file is still
    dirty/unverified. Undo immediately to restore the original unsaved buffer.
    With a second applied proposal, type more text and verify Undo refuses to
    overwrite it.

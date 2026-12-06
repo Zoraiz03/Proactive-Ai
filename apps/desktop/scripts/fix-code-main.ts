@@ -12,6 +12,7 @@ import type { IpcResult } from '../src/shared/workspace';
 export async function install(temp: string) {
     const path = 'main.js', hash = (s: string) => createHash('sha256').update(s).digest('hex');
     await writeFile(join(temp, path), 'function add(a,b) { return a - b; }');
+    const brokenLine = 'document.querySele("#preview").addEventListener("click", previewDuration()', fixedLine = 'document.querySelector("#preview").addEventListener("click", previewDuration);';
     const engine = new ProjectContextEngine();
     engine.setWorkspace(temp);
     const checkpoints = new CheckpointStore(join(temp, 'checkpoints'));
@@ -21,7 +22,7 @@ export async function install(temp: string) {
             calls.push(request);
             signal.addEventListener('abort', () => { aborted = true; });
             const outcome = mode === 'clarification' && request.fixCode!.clarifications.length ? 'correction' : mode;
-            const answer: IpcResult<ObserverAskResult> = { ok: true, value: { provider: 'demo', suggestion: { fixOutcome: outcome === 'invalid' ? 'correction' : outcome as 'correction' | 'clarification' | 'no_problem', explanation: '**Mock diagnosis.**\n\n```js\nadd(2, 3)\n```\n\n<script>window.unsafe=true</script>\n![tracking](https://invalid.example/image)', snippet: '', reason: 'Approved scope only.', verification: 'Compare the output to your stated expectation; not executed.', ...(outcome === 'clarification' ? { clarificationQuestion: 'Should this add the inputs?' } : {}), ...(['correction', 'invalid'].includes(outcome) ? { edit: { targetRelativePath: path, originalContentHash: hash(content), editType: 'replace' as const, range: fixSelectionRange(content, 'a - b'), expectedOriginalText: outcome === 'invalid' ? 'wrong text' : 'a - b', replacementText: 'a + b' } } : {}) } } };
+            const answer: IpcResult<ObserverAskResult> = { ok: true, value: { provider: 'demo', suggestion: { fixOutcome: outcome === 'invalid' || outcome === 'listener' ? 'correction' : outcome as 'correction' | 'clarification' | 'no_problem', explanation: '**Mock diagnosis.**\n\n```js\nadd(2, 3)\n```\n\n<script>window.unsafe=true</script>\n![tracking](https://invalid.example/image)', snippet: '', reason: 'Approved scope only.', verification: 'Compare the output to your stated expectation; not executed.', ...(outcome === 'clarification' ? { clarificationQuestion: 'Should this add the inputs?' } : {}), ...(outcome === 'listener' ? { edit: { targetRelativePath: path, originalContentHash: hash(content), editType: 'replace' as const, range: { start: { line: content.split('\n').length, column: 1 }, end: { line: content.split('\n').length, column: content.split('\n').at(-1)!.length + 1 } }, expectedOriginalText: brokenLine, replacementText: fixedLine } } : ['correction', 'invalid'].includes(outcome) ? { edit: { targetRelativePath: path, originalContentHash: hash(content), editType: 'replace' as const, range: fixSelectionRange(content, 'a - b'), expectedOriginalText: outcome === 'invalid' ? 'wrong text' : 'a - b', replacementText: 'a + b' } } : {}) } } };
             return delayed ? new Promise(resolve => { release = () => resolve(answer); }) : answer;
         } });
     const handlers: Record<string, (...args: any[]) => unknown> = {
