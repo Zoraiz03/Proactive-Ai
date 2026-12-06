@@ -1302,15 +1302,6 @@ button.tree-row {
 .observer-actions button { flex: 1 1 80px; }
 .observer-actions button.primary { border-color: var(--bronze-40); background: var(--desktop-accent); color: var(--canvas-white); }
 .observer-actions button:disabled { border-color: var(--bronze-40); background: var(--desktop-selected); color: var(--desktop-accent-hover); cursor: default; }
-.observer-privacy-note {
-  padding: 8px 10px;
-  border-top: 1px solid var(--bronze-40);
-  background: var(--desktop-selected);
-  color: var(--desktop-accent-hover);
-  font-size: 8px;
-  line-height: 1.45;
-}
-
 .bottom-workspace {
   display: grid;
   height: 100%;
@@ -3512,11 +3503,6 @@ textarea:disabled {
 }
 
 .observer-shortcut,
-.observer-privacy-note {
-  color: var(--desktop-text-muted);
-  font-family: var(--font-mono);
-}
-
 .observer-result {
   padding: var(--space-3);
 }
@@ -3572,11 +3558,6 @@ textarea:disabled {
   border-color: var(--desktop-accent);
   background: var(--desktop-accent);
   color: var(--desktop-accent-text);
-}
-
-.observer-privacy-note {
-  border-color: var(--desktop-border);
-  background: var(--desktop-surface);
 }
 
 .context-tray {
@@ -3749,7 +3730,7 @@ textarea:disabled {
   height: 100%;
   min-width: 0;
   min-height: 0;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr);
   overflow: hidden;
   background: var(--desktop-surface);
   color: var(--desktop-text);
@@ -4298,16 +4279,6 @@ textarea:disabled {
 .proactive-nudge summary {
   min-height: var(--space-8);
   padding: var(--space-2) 0;
-}
-
-.observer-privacy-note {
-  padding: var(--space-2) var(--space-3);
-  border-top: var(--border-solid);
-  background: var(--desktop-surface);
-  color: var(--desktop-text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-compact);
-  line-height: var(--line-body);
 }
 
 .context-tray {
@@ -6893,47 +6864,6 @@ body,
   line-height: 1.3;
 }
 
-.observer-trust-note {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-2-5) var(--space-3);
-  font-family: var(--font-ui);
-  font-size: var(--text-meta);
-  line-height: 1.45;
-}
-
-.observer-trust-note > span {
-  display: grid;
-  width: 18px;
-  height: 18px;
-  flex: none;
-  place-items: center;
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--desktop-success) 16%, transparent);
-  color: color-mix(in srgb, var(--desktop-success) 72%, var(--desktop-text));
-  font-size: 11px;
-  font-weight: 800;
-}
-
-.observer-trust-note > div {
-  display: grid;
-  min-width: 0;
-  gap: 2px;
-}
-
-.observer-trust-note strong {
-  color: var(--desktop-text);
-  font-family: var(--font-ui);
-  font-size: var(--text-meta);
-  font-weight: 750;
-}
-
-.observer-trust-note p {
-  margin: 0;
-  color: var(--desktop-text-muted);
-}
-
 @container observer-pane (max-width: 319px) {
   .observer-request-heading {
     align-items: stretch;
@@ -6956,6 +6886,8 @@ body,
   .observer-empty-features {
     grid-column: 1;
   }
+}
+
 /* Observer views share one mounted tray and conversation; only visibility changes. */
 .observer-tabs {
   display: flex;

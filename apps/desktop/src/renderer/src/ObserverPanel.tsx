@@ -336,10 +336,6 @@ export default function ObserverPanel({
         </div>}
       </div>
       </div>
-
-      <div className="observer-privacy-note observer-trust-note">
-        <span aria-hidden="true">✓</span><div><strong>Privacy first</strong><p>Manual requests always show Context Preview. Automatic features send only bounded context when you enable them. No project-wide uploads or automatic edits.</p></div>
-      </div>
     </div>
   );
 }

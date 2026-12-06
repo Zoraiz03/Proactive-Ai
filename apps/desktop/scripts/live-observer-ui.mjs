@@ -196,8 +196,7 @@ try {
    assert.ok(askObserverLayout.helperFont>=12, 'Mode guidance should remain readable');
    assert.equal(askObserverLayout.emptyFeatureCount, 2, 'The empty state should summarize preview and edit safety');
    assert.ok(askObserverLayout.emptyHeadingFont>=14, 'The empty-state heading should be readable');
-   assert.equal(askObserverLayout.trustHeading, 'Privacy first');
-   assert.ok(askObserverLayout.trustFont>=11, 'Privacy guidance should remain readable');
+   assert.equal(askObserverLayout.trustHeading, undefined, 'The persistent privacy footer card should be removed');
    await new Promise(r=>setTimeout(r,100));
    require('node:fs').writeFileSync('/tmp/ask-observer-ui-v2.png', (await win.capturePage()).toPNG());
    assert.equal(await js('Array.from(document.querySelectorAll(\'[role="tab"][data-observer-tab]\')).every(tab=>tab.getBoundingClientRect().height>=36)'), true);
