@@ -6934,3 +6934,9 @@ body,
 .fix-review-clarify textarea { box-sizing: border-box; width: 100%; padding: var(--space-2); border: var(--border-solid); border-radius: var(--radius-md); background: var(--desktop-input); color: inherit; font: inherit; resize: vertical; }
 .fix-review-verify { margin: var(--space-2) 0; }
 .fix-review-verify strong { display: block; margin-bottom: var(--space-1); }
+
+/* ── Generated tests pane: code first, explanation below ── */
+.generated-tests-code { margin: 0 0 var(--space-3); padding: var(--space-3); overflow: auto; border: var(--border-solid); border-radius: var(--radius-md); background: var(--desktop-terminal); color: var(--desktop-terminal-text); font-family: var(--font-mono); font-size: 12px; line-height: 1.5; white-space: pre; tab-size: 4; }
+.generated-tests-code code { color: inherit; background: transparent; font: inherit; white-space: inherit; }
+.generated-tests-explanation { margin-bottom: var(--space-2); }
+.generated-tests-reason { display: block; margin-bottom: var(--space-1); color: var(--desktop-text-muted); }

@@ -5,6 +5,9 @@ import {improveScopeLabel} from "../../shared/improve-code";
 import { useFixCode } from "./useFixCode";
 import FixReviewPane from "./FixReviewPane";
 import FixSummary from "./FixSummary";
+import GeneratedTestsPane from "./GeneratedTestsPane";
+import GeneratedTestsSummary from "./GeneratedTestsSummary";
+import { useGeneratedTests } from "./useGeneratedTests";
 import { useFixReview } from "./useFixReview";
 import { editWithinFixScope, fixScopeLabel, fixRunVersionMessage } from "../../shared/fix-code";
 import { useExplanation } from "./useExplanation";
@@ -694,6 +697,9 @@ export default function App({ user, onSignOut }: AppProps) {
   const [automaticRunState, setAutomaticRunState] = useState<AutomaticRunState>({ ...AUTOMATIC_RUN_OFF });
   const [observerSnapshot, setObserverSnapshot] = useState<EditorObserverSnapshot | null>(null);
   const [observerSuggestion, setObserverSuggestion] = useState<ObserverSuggestion | null>(null);
+  // Generate Tests snippets open in an editor pane (attributed to the approved request); other modes keep the sidebar card.
+  const generatedTestsState = useGeneratedTests();
+  const generatedTests = generatedTestsState.tests && generatedTestsState.tests.suggestion === observerSuggestion ? generatedTestsState.tests : null;
   const [observerError, setObserverError] = useState<string | null>(null);
   const [observerRequestPath, setObserverRequestPath] = useState<string | null>(null);
   const [sentContextSummary, setSentContextSummary] = useState<string | null>(null);
@@ -1878,10 +1884,11 @@ export default function App({ user, onSignOut }: AppProps) {
       appendOutput(validated.ok ? "Observer change is ready for explicit diff review." : `Observer edit rejected: ${validated.message}`, validated.ok ? "success" : "error");
       return;
     }
+    generatedTestsState.capture(request, result.value.suggestion); // opens the pane once, only for a Generate Tests snippet
     setObserverSuggestion(result.value.suggestion);
     setObserverStatus("ready");
     appendOutput(`Observer returned a ${OBSERVER_MODE_LABELS[request.mode].toLowerCase()} suggestion.`, "success");
-  }, [activeTab, appendOutput, improve, fix, explanation, observerEditReview, observerSuggestion, queueUsefulnessPrompt, syncedSettings.confirmCompleteFile]);
+  }, [activeTab, appendOutput, generatedTestsState.capture, improve, fix, explanation, observerEditReview, observerSuggestion, queueUsefulnessPrompt, syncedSettings.confirmCompleteFile]);
 
   const reviewLiveSuggestion = useCallback(async () => {
     const { request, suggestion } = liveState;
@@ -2216,7 +2223,8 @@ export default function App({ user, onSignOut }: AppProps) {
   }, [contextPreviewRequest, finishProactiveNudge, observerEditReview, proactiveNudge, queueUsefulnessPrompt, settingsOpen]);
 
   useEffect(() => {
-    if (observerStatus !== "ready" || !observerSuggestion) return;
+    // Generated tests live in a pane: Escape inside it hides it, and Escape elsewhere (e.g. the editor) must not discard it.
+    if (observerStatus !== "ready" || !observerSuggestion || generatedTests) return;
     const handleObserverDismiss = (event: KeyboardEvent) => {
       if (!isObserverDismissShortcut(event)) return;
       event.preventDefault();
@@ -2224,7 +2232,7 @@ export default function App({ user, onSignOut }: AppProps) {
     };
     window.addEventListener("keydown", handleObserverDismiss, { capture: true });
     return () => window.removeEventListener("keydown", handleObserverDismiss, { capture: true });
-  }, [dismissObserver, observerStatus, observerSuggestion]);
+  }, [dismissObserver, generatedTests, observerStatus, observerSuggestion]);
 
   useEffect(() => {
     // Fix Code reviews live in a pane beside the source; Escape there only hides it, and Escape in the editor leaves the proposal alone.
@@ -2753,8 +2761,10 @@ export default function App({ user, onSignOut }: AppProps) {
   const fixPane = fix.request && fix.open && fix.result ? <FixReviewPane result={fix.result} review={observerEditReview?.request.fixCode ? observerEditReview : null} busy={fix.busy} error={fix.error} stale={fix.stale} applying={applyingObserverEdit}
     settings={localSettings.editor} theme={editorTheme} onAccept={() => void acceptObserverEdit()} onReject={() => { if (observerEditReview?.request.fixCode) rejectObserverEdit(); else fix.clear(); }} onClose={fix.close} onCancel={fix.cancel} onClarify={fix.clarify}
     onRefresh={activePath === fix.request.editBase?.targetRelativePath ? refreshFixReview : undefined} /> : null;
-  const editorPane = fixPane ?? explanationPane;
-  const explanationPaneTitle = fix.request && fixPane ? `Fix Code · ${(fix.request.editBase?.targetRelativePath ?? "file").split("/").at(-1)}` : explanation.request ? `Explanation · ${explanationDisplay(explanation.request).source}` : "Explanation";
+  const copyGeneratedTests = () => void generatedTestsState.copyTests(async (value) => { const result = await window.observer.copySnippet(value); if (!result.ok) throw new Error(result.error); });
+  const testsPane = generatedTests && generatedTestsState.open && observerStatus === "ready" ? <GeneratedTestsPane tests={generatedTests} copy={generatedTestsState.copy} onCopy={copyGeneratedTests} onClose={generatedTestsState.close} /> : null;
+  const editorPane = fixPane ?? testsPane ?? explanationPane;
+  const explanationPaneTitle = testsPane && generatedTests ? `Generated tests · ${generatedTests.sourceName}` : fix.request && fixPane ? `Fix Code · ${(fix.request.editBase?.targetRelativePath ?? "file").split("/").at(-1)}` : explanation.request ? `Explanation · ${explanationDisplay(explanation.request).source}` : "Explanation";
 
   const layoutStyle = {
     "--sidebar-width": `${paneSizes.sidebar}px`,
@@ -2972,6 +2982,7 @@ export default function App({ user, onSignOut }: AppProps) {
             askDisabledReason={explainAskReason}
             explainQuestion={explainQuestion}
             onExplainQuestionChange={setExplainQuestion}
+            generatedTestsSummary={generatedTests && <GeneratedTestsSummary tests={generatedTests} open={generatedTestsState.open} onReopen={generatedTestsState.reopen} onDismiss={dismissObserver} />}
             explanationCard={explanation.request && <ExplanationSummary request={explanation.request} result={explanation.result} busy={explanation.busy} error={explanation.error} paneOpen={explanation.open}
               onReopen={explanation.reopen} onClear={explanation.clear} onCancel={explanation.cancel} onUndo={() => void undoObserverChange()} canUndo={Boolean(activeTab && openedWorkspace)} />}
 

@@ -37,6 +37,8 @@ interface ObserverPanelProps {
   fixProblem?: string;
   onFixProblemChange?: (value:string)=>void;
   explanationCard?: ReactNode;
+  /** Generate Tests: compact summary shown instead of the long snippet card (the snippet lives in the editor pane). */
+  generatedTestsSummary?: ReactNode;
   explainQuestion?: string;
   explainScopeControl?: ReactNode;
   explainTextLimit?: number;
@@ -86,7 +88,7 @@ interface ObserverPanelProps {
 export default function ObserverPanel({
   improveCard, improveGoal="readability", improveInstruction="", improveFullFile=false, onImproveGoalChange, onImproveInstructionChange, onImproveFullFileChange,
   fixCard, fixVerificationCard, fixProblem = "", onFixProblemChange,
-  explanationCard, explainScopeControl, explainTextLimit = 500, explainOverLimit = false, askDisabledReason = "", explainQuestion = "", onExplainQuestionChange,
+  explanationCard, generatedTestsSummary, explainScopeControl, explainTextLimit = 500, explainOverLimit = false, askDisabledReason = "", explainQuestion = "", onExplainQuestionChange,
   automaticRunEnabled,
   liveObserverCard,
   automaticRunCard,
@@ -300,7 +302,8 @@ export default function ObserverPanel({
               <button type="button" onClick={onDismiss}>Dismiss</button>
             </div>
           )}
-          {status === "ready" && suggestion && (
+          {status === "ready" && suggestion && generatedTestsSummary}
+          {status === "ready" && suggestion && !generatedTestsSummary && (
             <article className="observer-suggestion">
               <div className="observer-card-heading">
                 <div>
