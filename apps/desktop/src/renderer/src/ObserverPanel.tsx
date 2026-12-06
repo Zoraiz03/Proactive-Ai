@@ -283,15 +283,7 @@ export default function ObserverPanel({
 
         {conversationCard}
         {activeTab === "ask" && fixVerificationCard}
-        {activeTab === "ask" && !conversationCard && <div className="observer-result" aria-live="polite">
-          {status === "idle" && (
-            <div className="observer-empty">
-              <span className="observer-state-emblem" aria-hidden="true"><span /></span>
-              <div className="observer-empty-copy"><span className="observer-state-label">Manual assistant</span><strong>Ready for focused help</strong>
-              <p>{automaticRunEnabled ? "Auto-explain is watching failed runs, and manual help remains available here." : "Choose a request mode and describe what you need. Observer will prepare only the relevant context."}</p></div>
-              <div className="observer-empty-features"><span>✓ Preview before sending</span><span>✓ No automatic edits</span></div>
-            </div>
-          )}
+        {activeTab === "ask" && !conversationCard && status !== "idle" && <div className="observer-result" aria-live="polite">
           {status === "thinking" && (
             <div className="observer-loading" role="status">
               <span className="observer-state-emblem pulse" aria-hidden="true"><span /></span>
