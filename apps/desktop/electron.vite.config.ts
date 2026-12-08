@@ -34,6 +34,8 @@ export default defineConfig(({ mode }) => {
     renderer: {
       root: resolve("src/renderer"),
       plugins: [react()],
+      // The content security policy blocks fonts inlined as data: URLs.
+      build: { assetsInlineLimit: 0 },
       server: {
         fs: {
           allow: [resolve("../..")],

@@ -27,7 +27,7 @@ test("uses restrictive defaults and recovers corrupted or old local settings", a
   await writeFile(store.filePath, JSON.stringify({ version: 0, theme: "light", editor: { fontSize: 999 }, unexpected: "ignored" }));
   const recovered = await store.get();
   assert.equal(recovered.theme, "light");
-  assert.equal(recovered.editor.fontSize, 14);
+  assert.equal(recovered.editor.fontSize, DEFAULT_LOCAL_SETTINGS.editor.fontSize);
   assert.equal(recovered.contextMaximumRelatedFiles, 4);
   assert.equal(recovered.contextMaximumFileCharacters, 8_000);
   assert.equal(recovered.checkpointRetentionLimit, 20);

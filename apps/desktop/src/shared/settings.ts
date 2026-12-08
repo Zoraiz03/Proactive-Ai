@@ -114,7 +114,7 @@ export const DEFAULT_LOCAL_SETTINGS: LocalSettings = Object.freeze({
   confirmBeforeDelete: true,
   restoreOpenTabs: true,
   editor: Object.freeze({
-    fontSize: 14,
+    fontSize: 13,
     tabSize: 2,
     wordWrap: false,
     minimap: true,

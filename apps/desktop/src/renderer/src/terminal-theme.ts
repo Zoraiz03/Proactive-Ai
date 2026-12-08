@@ -23,6 +23,12 @@ export function terminalTheme(): ITheme {
 }
 
 export function followTerminalTheme(terminal: Terminal): () => void {
+  // xterm measures its cell size from the font; assign it again once the bundled font has loaded.
+  void document.fonts.load('12px "JetBrains Mono"').then(() => {
+    const family = terminal.options.fontFamily;
+    terminal.options.fontFamily = "monospace";
+    terminal.options.fontFamily = family;
+  }).catch(() => {});
   const observer = new MutationObserver(() => { terminal.options.theme = terminalTheme(); });
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   return () => observer.disconnect();

@@ -23,6 +23,11 @@ self.MonacoEnvironment = {
 
 loader.config({ monaco });
 
+// Code type for every editor, diff panes included. A line height below 8 is a multiple of the size (13px → 22px).
+monaco.editor.onDidCreateEditor((editor) => editor.updateOptions({ fontFamily: themeColor("--font-mono"), lineHeight: 1.7 }));
+// Monaco measures characters once; measure again when the bundled font has arrived.
+void document.fonts.load('13px "JetBrains Mono"').then(() => monaco.editor.remeasureFonts());
+
 function defineDesktopTheme(theme: DesktopTheme): void {
   // An off-screen scope carries this theme's tokens, whichever theme is currently active.
   const scope = document.createElement("div");
