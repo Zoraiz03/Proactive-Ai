@@ -3,9 +3,11 @@ import {buildImproveCodeContext} from "./improve-code-context.ts";
 import { buildFixCodeContext } from "./fix-code-context.ts";
 import { buildExplainContext } from "./explain-context.ts";
 import { EXPLANATION_LIMITS } from "../shared/explanation.ts";
-import { readFile } from "node:fs/promises";
+import { explanationBudget } from "../shared/explanation-budget.ts";
+import { discoverEvidence, type ContextEvidence, type DiscoveryResult } from "./context-discovery.ts";
+import { readFile, realpath } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { basename, dirname, extname, posix } from "node:path";
+import { basename, dirname, extname, posix, relative, sep } from "node:path";
 import {
   OBSERVER_MODE_LABELS,
   isObserverModeForKind,
@@ -28,6 +30,12 @@ const GENERATED = new Set([".git", "node_modules", ".next", "dist", "build", "co
 const CODE_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".py", ".java", ".c", ".cpp", ".h"];
 const CONFIG_FILES = ["package.json", "tsconfig.json", "vitest.config.ts", "vite.config.ts", "jest.config.js", "jest.config.ts", "pytest.ini", "pyproject.toml"];
 export const RULE_FILES = ["AGENTS.md", ".proactive/rules.md", "README.md"];
+// Modes whose request contract accepts supporting files. Improve Code and the automatic paths stay as they were.
+const EVIDENCE_MODES = new Set(["explain", "fix_error", "continue_code", "add_comments", "generate_tests", "plan_multi_file"]);
+// Left unused by supporting files so an Explain conversation can still take follow-up questions.
+const EXPLAIN_FOLLOW_UP_RESERVE = 1_500;
+// Below explicit selections and tray attachments, above automatic imports, configuration and rules.
+const DEFINITION_PRIORITY = 5;
 
 export interface ProjectContextEngineOptions { maximumCandidates?: number }
 
@@ -95,6 +103,7 @@ function validateSeed(value: ProjectContextSeed): ProjectContextSeed {
     maximumTotalCharacters: Math.max(1_000, Math.min(50_000, Math.trunc(value.maximumTotalCharacters))),
     maximumRelatedFiles: Math.max(0, Math.min(10, Math.trunc(value.maximumRelatedFiles))),
     maximumCharactersPerFile: Math.max(500, Math.min(20_000, Math.trunc(value.maximumCharactersPerFile))),
+    ...(value.maximumRelatedFileCharacters ? { maximumRelatedFileCharacters: Math.max(500, Math.min(20_000, Math.trunc(value.maximumRelatedFileCharacters))) } : {}),
     exclusions: value.exclusions.slice(0, 100),
     ...(value.userRequest ? { userRequest: value.userRequest.trim().slice(0, 500) } : {}),
     ...(value.trayItems ? { trayItems: value.trayItems.slice(0, 20) } : {}),
@@ -115,7 +124,7 @@ export class ProjectContextEngine {
   invalidate() { this.generation += 1; this.cache.clear(); }
   cacheGeneration() { return this.generation; }
 
-  async build(rawSeed: ProjectContextSeed, internal: { supporting?: boolean } = {}): Promise<ProjectContextPackage> {
+  async build(rawSeed: ProjectContextSeed, internal: { supporting?: boolean; evidenceSeed?: ProjectContextSeed } = {}): Promise<ProjectContextPackage> {
     if (!this.rootPath) throw new Error("Open a workspace before building Observer context.");
     const seed = validateSeed(rawSeed);
     const focusedExplain = seed.mode === "explain" && seed.kind === "code";
@@ -125,10 +134,10 @@ export class ProjectContextEngine {
     const gitignore = await this.gitignorePatterns();
     if (isIgnored(seed.activeRelativePath, seed.exclusions, gitignore)) throw new Error("The active file is excluded from AI context.");
     await resolveWorkspacePath(this.rootPath, seed.activeRelativePath);
-    if (focusedExplain) return buildExplainContext(seed);
+    if (focusedExplain) return this.addExplainEvidence(buildExplainContext(seed), seed, gitignore);
     if (seed.mode === "fix_error") {
       const context = buildFixCodeContext(seed);
-      const supporting = await this.build({...seed, mode: "improve_code", selectedCode: undefined, nearbyCode: undefined}, { supporting: true });
+      const supporting = await this.build({...seed, mode: "improve_code", selectedCode: undefined, nearbyCode: undefined}, { supporting: true, evidenceSeed: seed });
       context.omitted.push(...supporting.omitted);
       for (const item of supporting.items.filter(item => ["related_file", "project_rule", "attached_markdown", "selected_markdown", "markdown_section"].includes(item.type))) {
         if (context.totalCharacters + item.content.length > seed.maximumTotalCharacters) {
@@ -217,18 +226,46 @@ export class ProjectContextEngine {
     const symbol = detectCurrentSymbol(seed.content, seed.cursorLine);
     const wantsSymbol = ["explain", "fix_error", "improve_code", "continue_code", "generate_tests", "add_comments", "plan_multi_file"].includes(seed.mode);
     if (seed.mode === "add_comments" && !seed.selectedCode) throw new Error("Select code before asking Observer to add comments or documentation.");
-    if (wantsSymbol && symbol && !(focusedExplain && seed.selectedCode)) add("current_symbol", 2, symbol.content, "editor_cursor", `Current symbol “${symbol.name}” contains the cursor.`, { relativePath: seed.activeRelativePath, lineStart: symbol.lineStart, lineEnd: symbol.lineEnd });
+    // Fix Code builds this package only for its supporting files, so active-file items must not use up its budget.
+    if (wantsSymbol && !internal.supporting && symbol && !(focusedExplain && seed.selectedCode)) add("current_symbol", 2, symbol.content, "editor_cursor", `Current symbol “${symbol.name}” contains the cursor.`, { relativePath: seed.activeRelativePath, lineStart: symbol.lineStart, lineEnd: symbol.lineEnd });
     if ((!seed.selectedCode || seed.mode === "continue_code") && !(focusedExplain && symbol)) add("nearby_code", 2, seed.nearbyCode, "editor_cursor", seed.mode === "continue_code" ? "Preceding and nearby code anchors continuation at the cursor." : "Nearby lines provide bounded local context.", { relativePath: seed.activeRelativePath, lineStart: Math.max(1, seed.cursorLine - 20), lineEnd: seed.cursorLine + 20 }, Boolean(symbol));
 
+    // A whole-file item that contains a definition excerpt of the same file, so the two are never both sent.
+    const covers = new Map<string, string[]>();
     if (seed.kind === "code") {
-      const candidates = await this.discover(seed, gitignore);
+      const evidenceSeed = internal.evidenceSeed ?? seed;
+      const found = EVIDENCE_MODES.has(evidenceSeed.mode) && seed.maximumRelatedFiles > 0 ? await this.evidence(evidenceSeed, gitignore, seed.maximumCharactersPerFile) : { evidence: [], omitted: [] };
+      omitted.push(...found.omitted);
+      const spans = new Map<string, { id: string; evidence: ContextEvidence }[]>();
       let related = 0;
-      for (const candidate of candidates) {
-        if (candidate.type === "related_file" && related >= seed.maximumRelatedFiles) { omitted.push({ type: "related_file", source: candidate.relativePath, reason: "Maximum related-file count reached." }); continue; }
+      for (const entry of found.evidence) {
+        if (!spans.has(entry.relativePath)) {
+          if (related >= seed.maximumRelatedFiles) { omitted.push({ type: "related_file", source: entry.relativePath, reason: "Maximum related-file count reached." }); continue; }
+          related += 1;
+        }
+        const safe = redactProjectSecrets(entry.content);
+        // Fix Code refuses a package holding redacted text, so a risky excerpt is left out rather than blocking the request.
+        if (safe.redacted && internal.supporting) { omitted.push({ type: "related_file", source: entry.relativePath, reason: "Excerpt omitted because it contains suspected secrets." }); continue; }
+        const id = `${entry.kind}-${++sequence}`;
+        items.push({ id, type: "related_file", priority: entry.kind === "definition" ? DEFINITION_PRIORITY : DEFINITION_PRIORITY + 1, content: safe.content, source: { provenance: "local_import", relativePath: entry.relativePath, lineStart: entry.lineStart, lineEnd: entry.lineEnd }, title: entry.title, reason: entry.reason, ...projectContextCost(safe.content), optional: true, completeFile: entry.completeFile && !safe.redacted, truncated: entry.truncated, redacted: safe.redacted, attachmentProvenance: "automatic", staleState: "fresh", relevanceScore: Math.max(0, 100 - sequence) });
+        spans.set(entry.relativePath, [...(spans.get(entry.relativePath) ?? []), { id, evidence: entry }]);
+      }
+      for (const candidate of await this.discover(seed, gitignore)) {
+        const existing = spans.get(candidate.relativePath);
+        if (!existing && candidate.type === "related_file" && related >= seed.maximumRelatedFiles) { omitted.push({ type: "related_file", source: candidate.relativePath, reason: "Maximum related-file count reached." }); continue; }
         const file = await this.safeRead(candidate.relativePath, seed.exclusions, gitignore);
         if (!file) { omitted.push({ type: candidate.type, source: candidate.relativePath, reason: "Unavailable, excluded, binary, oversized, or unsafe." }); continue; }
-        add(candidate.type, candidate.type === "project_rule" ? 7 : 6, file.content, candidate.provenance, candidate.reason, { relativePath: candidate.relativePath, lineStart: 1, lineEnd: file.content.split(/\r?\n/).length }, true, true, candidate.score);
-        if (candidate.type === "related_file") related += 1;
+        let content = file.content, lineEnd = file.content.split(/\r?\n/).length, whole = true;
+        if (existing && redactProjectSecrets(content).content.length > seed.maximumCharactersPerFile) {
+          // The file is too long to include whole: keep only the part of its opening that the excerpts do not repeat.
+          lineEnd = Math.min(...existing.map((span) => span.evidence.lineStart)) - 1;
+          content = file.content.split(/\r?\n/).slice(0, lineEnd).join("\n"); whole = false;
+          if (!content.trim()) continue;
+        }
+        const before = items.length;
+        add(candidate.type, candidate.type === "project_rule" ? 7 : 6, content, candidate.provenance, candidate.reason, { relativePath: candidate.relativePath, lineStart: 1, lineEnd }, true, whole, candidate.score);
+        if (existing && whole && items.length > before && !items[before].truncated) covers.set(items[before].id, existing.map((span) => span.id));
+        if (!existing && candidate.type === "related_file") related += 1;
       }
     } else if (!seed.selectedCode && ["explain_document", "summarize", "generate_readme_section"].includes(seed.mode)) {
       add("attached_markdown", 2, seed.content, "editor_selection", "The active Markdown document was explicitly requested for this documentation action.", { relativePath: seed.activeRelativePath, lineStart: 1, lineEnd: seed.content.split(/\r?\n/).length }, false, true);
@@ -245,6 +282,16 @@ export class ProjectContextEngine {
     const selected: ProjectContextItem[] = []; let used = 0;
     for (const item of items) {
       const remaining = seed.maximumTotalCharacters - used;
+      const covered = selected.filter((other) => covers.get(item.id)?.includes(other.id));
+      if (covered.length) {
+        // Widen the definition to the whole file when it fits; otherwise the focused excerpt is the one to keep.
+        const freed = covered.reduce((sum, other) => sum + other.content.length, 0);
+        if (item.content.length > remaining + freed) { omitted.push({ type: item.type, source: item.source.relativePath, reason: "Whole file omitted for budget; its definition excerpt is included." }); continue; }
+        const [first, ...rest] = covered;
+        selected[selected.indexOf(first)] = { ...first, content: item.content, source: { ...first.source, lineStart: 1, lineEnd: item.source.lineEnd }, reason: `${first.reason} Whole file included: ${item.reason}`.slice(0, 500), ...projectContextCost(item.content), completeFile: item.completeFile, truncated: false, redacted: item.redacted };
+        for (const other of rest) selected.splice(selected.indexOf(other), 1);
+        used += item.content.length - freed; continue;
+      }
       if (item.type === "selected_code" && item.attachmentProvenance !== "user_attached" && item.content.length > remaining) throw new Error("Blocked before sending: the full active selection exceeds your context budget. Increase the Privacy budget or explicitly select less code. Nothing was truncated.");
       if (remaining <= 0) { omitted.push({ type: item.type, source: item.source.relativePath, reason: "Total context budget exhausted by higher-priority items." }); continue; }
       if (item.content.length <= remaining) { selected.push(item); used += item.content.length; continue; }
@@ -265,6 +312,50 @@ export class ProjectContextEngine {
       limits: { maximumTotalCharacters: seed.maximumTotalCharacters, maximumRelatedFiles: seed.maximumRelatedFiles, maximumCharactersPerFile: seed.maximumCharactersPerFile },
       containsCompleteFile: selected.some((item) => item.completeFile),
     };
+  }
+
+  /** Definitions of called functions and HTML script targets. A failure here never blocks the request. */
+  private async evidence(seed: ProjectContextSeed, gitignore: readonly string[], maximumCharacters: number): Promise<DiscoveryResult> {
+    const rootPath = this.rootPath!;
+    try {
+      return await discoverEvidence({
+        rootPath, seed, maximumCharacters,
+        importTargets: (specifier) => candidatePathsForImport(seed.activeRelativePath, specifier),
+        read: async (path) => {
+          if (isIgnored(path, seed.exclusions, gitignore)) return null;
+          try {
+            // A link inside the workspace must not be a way into an excluded or secret file.
+            const real = relative(await realpath(rootPath), (await resolveWorkspacePath(rootPath, path)).realPath).split(sep).join("/");
+            return isIgnored(real, seed.exclusions, gitignore) ? null : await this.safeRead(path, seed.exclusions, gitignore);
+          } catch { return null; }
+        },
+      });
+    } catch { return { evidence: [], omitted: [{ type: "related_file", reason: "Related-code discovery was unavailable; the request continues without it." }] }; }
+  }
+
+  /** Adds removable, read-only evidence beside the exact Explain scope. The scope itself is never changed or trimmed. */
+  private async addExplainEvidence(context: ProjectContextPackage, seed: ProjectContextSeed, gitignore: readonly string[]): Promise<ProjectContextPackage> {
+    if (seed.maximumRelatedFiles === 0) return context;
+    const perFile = Math.min(seed.maximumRelatedFileCharacters ?? seed.maximumCharactersPerFile, seed.maximumCharactersPerFile);
+    const found = await this.evidence(seed, gitignore, perFile);
+    context.omitted.push(...found.omitted);
+    const files = new Set<string>();
+    let sequence = 0;
+    for (const entry of found.evidence) {
+      const omit = (reason: string) => context.omitted.push({ type: "related_file", source: entry.relativePath, reason });
+      if (!files.has(entry.relativePath) && files.size >= seed.maximumRelatedFiles) { omit("Maximum related-file count reached."); continue; }
+      if (redactProjectSecrets(entry.content).redacted) { omit("Excerpt omitted because it contains suspected secrets."); continue; }
+      if (context.totalCharacters + entry.content.length > seed.maximumTotalCharacters - EXPLAIN_FOLLOW_UP_RESERVE) { omit("Omitted to keep the exact code scope and follow-up questions within the context budget."); continue; }
+      const item: ProjectContextItem = { id: `explain-${entry.kind}-${++sequence}`, type: "related_file", priority: entry.kind === "definition" ? DEFINITION_PRIORITY : DEFINITION_PRIORITY + 1, content: entry.content, source: { provenance: "local_import", relativePath: entry.relativePath, lineStart: entry.lineStart, lineEnd: entry.lineEnd }, title: entry.title, reason: entry.reason, ...projectContextCost(entry.content), optional: true, completeFile: entry.completeFile, truncated: entry.truncated, redacted: false, attachmentProvenance: "automatic", staleState: "fresh" };
+      if (explanationBudget({ ...context, items: [...context.items, item] }).error) { omit("Omitted to keep Explain within its token budget."); continue; }
+      context.items.push(item); files.add(entry.relativePath);
+      context.totalCharacters += item.content.length;
+    }
+    if (files.size) context.limits.maximumRelatedFiles = seed.maximumRelatedFiles;
+    context.estimatedTokens = Math.ceil(context.totalCharacters / 4);
+    context.containsCompleteFile = context.items.some((item) => item.completeFile);
+    context.omitted = context.omitted.slice(0, 100);
+    return context;
   }
 
   private async discover(seed: ProjectContextSeed, gitignore: readonly string[]): Promise<Candidate[]> {

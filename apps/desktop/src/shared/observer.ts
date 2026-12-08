@@ -376,6 +376,7 @@ export function validateObserverPrepareRequest(value: unknown): ObserverPrepareR
   if (!OBSERVER_MODES.includes(seed.mode as ObserverMode) || !["code", "doc"].includes(seed.kind ?? "") || typeof seed.activeRelativePath !== "string" || !seed.activeRelativePath || seed.activeRelativePath.length > 4096 || typeof seed.fileName !== "string" || typeof seed.language !== "string" || typeof seed.content !== "string" || seed.content.length > (["explain","fix_error","improve_code"].includes(seed.mode ?? "") ? 2 * 1024 * 1024 : OBSERVER_LIMITS.activeFile)) return null;
   if (!isPositiveInteger(seed.cursorLine) || !isPositiveInteger(seed.cursorColumn) || !Array.isArray(seed.exclusions) || seed.exclusions.some((item) => typeof item !== "string")) return null;
   if (!isPositiveInteger(seed.maximumTotalCharacters) || !isPositiveInteger(seed.maximumRelatedFiles) || !isPositiveInteger(seed.maximumCharactersPerFile)) return null;
+  if (seed.maximumRelatedFileCharacters !== undefined && !isPositiveInteger(seed.maximumRelatedFileCharacters)) return null;
   if (seed.explainScope !== undefined && !["selection","function","file"].includes(seed.explainScope)) return null;
   if (seed.improveGoal !== undefined && !["readability","performance"].includes(seed.improveGoal)) return null;
   if (seed.improveFullFile !== undefined && typeof seed.improveFullFile !== "boolean") return null;

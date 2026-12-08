@@ -12,6 +12,7 @@ const stubs = {
   '@/lib/supabase/request-auth': stub('request-auth.mjs'),
   '@/lib/supabase/service': stub('service.mjs'),
   'next/server': stub('next-server.mjs'),
+  electron: stub('electron.mjs'),
 };
 
 export async function resolve(specifier, context, next) {

@@ -13,7 +13,8 @@ real-provider answer quality has not been evaluated. No paid API calls were made
    **Explain this for a beginner** in **Question or instruction**.
 3. Click **Ask Observer**. Inspect **Context Preview**, including the file, line
    range, redaction/truncation flags, and exact content. Explain includes no
-   Context Tray attachments or automatically discovered files. Nothing is sent
+   Context Tray attachments. It may add read-only related code (see **Related
+   code**), which you can **Remove** item by item. Nothing is sent
    until **Send to Observer**. If **Confirm complete files** is enabled and the
    excerpt covers the complete file, approve the separate confirmation to send.
 4. Read the Markdown answer, scroll the conversation/code blocks, and use
@@ -35,6 +36,30 @@ The response asks for an overview, important logic, inputs/outputs, assumptions,
 pitfalls, and a small example when useful. It should scale detail to complexity,
 distinguish evidence from assumptions, and ask for missing context. These are
 prompt requirements, not demonstrated model-accuracy guarantees.
+
+## Related code
+
+Discovery is local and deterministic; it does not call a model. The explanation scope is never changed.
+
+- **JavaScript/TypeScript:** direct calls such as `calculateTotal(prices)` in the selection (without a
+  selection, on the cursor line) are looked up as top-level functions in other workspace files. Method
+  calls, `new`, built-ins and names defined in the active file are skipped. A file the active file
+  imports is preferred, then the nearest file, then path order.
+- **HTML:** files the page loads with a relative `<script src>` are added, in document order, without
+  following further references.
+
+The same discovery serves Fix Code, Continue Code, Add Comments, Generate Tests and Plan Multi-File
+Change. Improve Code, Live and automatic run explanations are unchanged. Discovered files are evidence
+only: single-file actions can still edit only the active file.
+
+Limits: 3 called names, 2 files per name, 3 definitions, 8 scripts, 40 files / 2 MB read, 256 KB per
+file, plus your **Related files**, per-file and total context settings. Not found: methods, nested or
+`window.name =` functions, unsaved edits in other tabs, root-relative (`/js/app.js`) script paths, and
+pages with `<base href>`. A match is a *possible* definition, not a resolved reference.
+
+Code: `main/context-discovery.ts` and `src/lib/code-call-scope.ts`. The backend shares
+`explanation-budget.ts`, so restart or redeploy it together with the desktop; an older backend rejects an
+Explain request that carries related code.
 
 ## Result layout
 

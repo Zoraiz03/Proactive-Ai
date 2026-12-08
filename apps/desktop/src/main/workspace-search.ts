@@ -57,7 +57,7 @@ export function isIgnoredSearchPath(relativePath: string): boolean {
   return segments.some((segment) => IGNORED_DIRECTORIES.includes(segment));
 }
 
-export function buildRipgrepSearchArguments(request: WorkspaceSearchRequest): string[] {
+export function buildRipgrepSearchArguments(request: WorkspaceSearchRequest, sortByPath = false): string[] {
   const args = [
     "--json",
     "--line-number",
@@ -83,6 +83,8 @@ export function buildRipgrepSearchArguments(request: WorkspaceSearchRequest): st
   for (const secret of SECRET_GLOBS) {
     args.push("--iglob", `!${secret}`, "--iglob", `!**/${secret}`);
   }
+  // Sorting is single-threaded, but makes a capped result set repeatable.
+  if (sortByPath) args.push("--sort", "path");
   args.push("--regexp", request.query, ".");
   return args;
 }
@@ -208,14 +210,17 @@ export function parseRipgrepMatch(
 
 export interface WorkspaceSearchServiceOptions {
   binaryPath?: string;
+  sortByPath?: boolean;
 }
 
 export class WorkspaceSearchService {
   private active: { searchId: string; process: Pick<ChildProcess, "kill"> | null; cancelled: boolean } | null = null;
   private readonly binaryPath: string;
+  private readonly sortByPath: boolean;
 
   constructor(options: WorkspaceSearchServiceOptions = {}) {
     this.binaryPath = options.binaryPath ?? rgPath;
+    this.sortByPath = options.sortByPath ?? false;
   }
 
   cancel(searchId?: string): boolean {
@@ -260,7 +265,7 @@ export class WorkspaceSearchService {
       });
     });
     const searchContent = () => new Promise<WorkspaceSearchCompletion>((resolve, reject) => {
-      const child = spawn(this.binaryPath, buildRipgrepSearchArguments(request), {
+      const child = spawn(this.binaryPath, buildRipgrepSearchArguments(request, this.sortByPath), {
         cwd: rootPath,
         shell: false,
         windowsHide: true,

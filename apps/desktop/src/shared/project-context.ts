@@ -130,6 +130,8 @@ export interface ProjectContextSeed {
   maximumTotalCharacters: number;
   maximumRelatedFiles: number;
   maximumCharactersPerFile: number;
+  /** Per supporting file, when maximumCharactersPerFile limits the active code instead (manual Explain). */
+  maximumRelatedFileCharacters?: number;
   activeContentDirty?: boolean;
   userRequest?: string;
   trayItems?: ContextTrayItem[];

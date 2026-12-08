@@ -1014,6 +1014,7 @@ export default function App({ user, onSignOut }: AppProps) {
         maximumTotalCharacters: syncedSettings.maximumContextChars,
         maximumRelatedFiles: localSettings.contextMaximumRelatedFiles,
         maximumCharactersPerFile: activeObserverMode === "explain" ? localSettings.explainMaximumCodeCharacters : localSettings.contextMaximumFileCharacters,
+        maximumRelatedFileCharacters: localSettings.contextMaximumFileCharacters,
         ...(activeObserverMode === "explain" ? { explainScope: explainInput.scope === "selection" || explainInput.scope === "function" || explainInput.scope === "file" ? explainInput.scope : "file" } : {}),
         ...(activeObserverMode === "explain" && explainInput.scope !== "text" && explainQuestion.trim() && explainQuestion.trim().length <= 500 ? { userRequest: explainQuestion.trim() } : {}),
         ...(activeObserverMode === "plan_multi_file" ? { userRequest: multiFileDescription.trim() } : {}),

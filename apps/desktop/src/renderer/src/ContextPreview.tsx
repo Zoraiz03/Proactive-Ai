@@ -12,6 +12,8 @@ interface Props {
 }
 
 const itemLabel = (value: string) => value.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase());
+// Discovered evidence travels under an existing provenance value; say how it was really found.
+const foundBy = (item: { id: string; source: { provenance: string } }) => /(?:^|-)definition-\d+$/.test(item.id) ? "workspace search" : /(?:^|-)script-\d+$/.test(item.id) ? "script reference" : item.source.provenance.replaceAll("_", " ");
 
 export default function ContextPreview({ request, onChange, onCancel, onSend }: Props) {
   const context = request.contextPackage;
@@ -43,7 +45,7 @@ export default function ContextPreview({ request, onChange, onCancel, onSend }: 
           <div className="context-item-heading">
             <div className="context-item-title">
               <strong>{item.title ?? (item.type === "explain_input" ? "Your text (sent exactly as typed)" : itemLabel(item.type))}</strong>
-              <div className="context-item-source"><code>{item.source.sourceUrl ?? item.source.relativePath ?? (item.type === "explain_input" ? "Typed in Observer" : "User action")}{item.source.lineStart ? `:${item.source.lineStart}${item.source.lineEnd && item.source.lineEnd !== item.source.lineStart ? `–${item.source.lineEnd}` : ""}` : ""}</code><span>{item.source.provenance.replaceAll("_", " ")}</span></div>
+              <div className="context-item-source"><code>{item.source.sourceUrl ?? item.source.relativePath ?? (item.type === "explain_input" ? "Typed in Observer" : "User action")}{item.source.lineStart ? `:${item.source.lineStart}${item.source.lineEnd && item.source.lineEnd !== item.source.lineStart ? `–${item.source.lineEnd}` : ""}` : ""}</code><span>{foundBy(item)}</span></div>
             </div>
             <div className="context-item-badges"><span>{item.attachmentProvenance === "user_attached" ? "Manually attached" : "Automatic"}</span><span>Priority {item.priority}</span>{item.optional && <button type="button" onClick={() => onChange({ ...request, contextPackage: removeOptionalContextItem(context as Parameters<typeof removeOptionalContextItem>[0], item.id) } as ObserverRequest)}>Remove</button>}</div>
           </div>

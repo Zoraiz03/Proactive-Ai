@@ -18,7 +18,9 @@ const server = await createServer({ configFile: false, root: desktop, plugins: [
 try {
  await writeFile(join(temp, 'index.html'), `<html><head><script type="module">import RefreshRuntime from '/@react-refresh'; RefreshRuntime.injectIntoGlobalHook(window); window.$RefreshReg$ = () => {}; window.$RefreshSig$ = () => type => type; window.__vite_plugin_react_preamble_installed__ = true;</script></head><body><div id="root"></div><script type="module" src="/@fs/${desktop}/scripts/${improve ? 'improve-code-ui' : fix ? 'fix-code-ui' : explain ? 'explanation-ui' : genTests ? 'generate-tests-ui' : triggers ? 'live-trigger-ui' : 'live-observer-ui'}.tsx"></script></body></html>`);
  if (fix) {
-  await build({entryPoints:[join(desktop,improve?'scripts/improve-code-main.ts':'scripts/fix-code-main.ts')],bundle:true,platform:'node',format:'cjs',external:['electron'],outfile:join(temp,'fix-main.cjs')});
+  await build({entryPoints:[join(desktop,improve?'scripts/improve-code-main.ts':'scripts/fix-code-main.ts')],bundle:true,platform:'node',format:'cjs',external:['electron'],outfile:join(temp,'fix-main.cjs'),
+   // As in the real build, ripgrep stays an external package (it locates its binary relative to itself).
+   plugins:[{name:'external-ripgrep',setup:b=>b.onResolve({filter:/^@vscode\/ripgrep$/},()=>({path:join(desktop,'node_modules/@vscode/ripgrep/lib/index.js'),external:true}))}]});
   await writeFile(join(temp,'fix-preload.cjs'), `const {contextBridge,ipcRenderer}=require('electron');const call=k=>(...args)=>ipcRenderer.invoke('${improve?'improve':'fix'}-fixture-'+k,...args);contextBridge.exposeInMainWorld('observer',Object.fromEntries(${JSON.stringify(improve?['prepare','improveStart','improveClarify','improveClear']:['prepare','fixStart','fixClarify','fixClear'])}.map(k=>[k,call(k)])));contextBridge.exposeInMainWorld('fixture',Object.fromEntries(['checkpoint','undo','summary','mode','delay','release','permit','consent'].map(k=>[k,call(k)])));`);
  }
  if (triggers) {

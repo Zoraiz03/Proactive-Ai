@@ -45,7 +45,8 @@ const types = (context: Awaited<ReturnType<ProjectContextEngine["build"]>>) => c
 test("selects action-specific Explain, Fix Code, Improve, Continue, and Generate Tests context", async () => {
   const service = engine();
   const explain = await service.build(seed("explain", { selectedCode: "helper(value)" }));
-  assert.deepEqual(types(explain).slice(0, 4), ["user_instruction", "selected_code"]);
+  assert.deepEqual(types(explain), ["user_instruction", "selected_code", "related_file"]);
+  assert.equal(explain.items[2].source.relativePath, "src/helper.ts");
   const fix = await service.build(seed("fix_error", { diagnostic: { fileName: "calculate.ts", line: 4, column: 19, message: "helper is not a function" }, runError: "calculate.ts:4 helper is not a function" }));
   assert.ok(types(fix).includes("diagnostic")); assert.ok(types(fix).includes("terminal_error")); assert.ok(types(fix).includes("complete_file")); assert.equal(types(fix).includes("related_file"), true);
   const improve = await service.build(seed("improve_code"));
@@ -182,14 +183,17 @@ test("mandatory secret files and tampered tray contents are rejected before prev
   await assert.rejects(() => engine().build(seed("continue_code", { trayItems: [{ ...valid, content: "changed" }] })), /invalid|changed after it was attached/);
 });
 
-test('manual Explain uses exact selection or complete function, with no automatic imported files', async () => {
+test('manual Explain uses the exact scope; only a called definition is added beside it', async () => {
  const service = engine();
  const selected = await service.build(seed('explain', { selectedCode: 'helper(value)', selectedLineStart: 3, selectedLineEnd: 3, userRequest: 'Explain for a beginner' }));
- assert.deepEqual(types(selected), ['user_instruction', 'selected_code']);
+ assert.deepEqual(types(selected), ['user_instruction', 'selected_code', 'related_file']);
+ assert.equal(selected.items[2].reason, 'Possible definition of helper, called in the selection.');
+ assert.equal(selected.items.some(i => ['AGENTS.md', 'package.json', 'README.md'].includes(i.source.relativePath ?? '')), false);
  assert.equal(selected.intent.instruction, 'Explain for a beginner');
  assert.equal(selected.items[1].source.lineStart, 4); // Actual selected text, not stale caller line hints.
  const current = await service.build(seed('explain'));
- assert.deepEqual(types(current), ['user_instruction', 'current_symbol']);
+ // With no selection the cursor line is the only fallback; it calls helper.
+ assert.deepEqual(types(current), ['user_instruction', 'current_symbol', 'related_file']);
  const content = 'console.log(1);';
  await assert.rejects(()=>service.build(seed('explain', { content, cursorLine: 1 })), /could not be identified/);
  const nearby = await service.build(seed('explain', { content, explainScope:'file', cursorLine: 1 }));
