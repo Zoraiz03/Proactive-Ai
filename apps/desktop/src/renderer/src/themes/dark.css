@@ -1,61 +1,91 @@
+/* Graphite & Amber */
 :root[data-theme="dark"],
 [data-theme-scope="dark"] {
   color-scheme: dark;
 
-  --desktop-background: #160f0a;
-  --desktop-surface: #211710;
-  --desktop-surface-subtle: #2b1e14;
-  --desktop-canvas: #18100b;
-  --desktop-input: #2a1d14;
-  --desktop-border: #4c3827;
-  --desktop-border-strong: #72583c;
-  --desktop-text: #f5ede1;
-  --desktop-text-muted: #cbbba7;
-  --desktop-text-subtle: #987e62;
-  --desktop-accent: #d7aa6f;
-  --desktop-accent-hover: #e7c38f;
-  --desktop-accent-text: #1e150d;
-  --desktop-focus: #e0b877;
-  --desktop-hover: #2d2016;
-  --desktop-hover-strong: #3b2a1c;
-  --desktop-selected: #342418;
-  --desktop-error-surface: rgb(180 85 45 / 16%);
-  --desktop-overlay: rgb(0 0 0 / 65%);
-  --desktop-terminal: #0f0a07;
-  --desktop-terminal-text: #f5ede1;
+  /* Surfaces, from the window inwards */
+  --desktop-background: #0d0e11;
+  --desktop-surface: #121317;
+  --desktop-surface-subtle: #16181d;
+  --desktop-canvas: #0f1013;
+  --desktop-input: #16181d;
+  --desktop-card: #16181d;
+  --desktop-raised: #1e2027;
+  --desktop-selected: #1e2027;
+  --desktop-selected-row: #23252d;
+  --desktop-hover: #1a1c22;
+  --desktop-hover-strong: #2a2d35;
+  --desktop-border: #23262d;
+  --desktop-border-strong: #2c3038;
+
+  /* Text */
+  --desktop-text: #e7e9ee;
+  --desktop-text-secondary: #c3c8d1;
+  --desktop-text-muted: #9ba1ad;
+  --desktop-text-subtle: #858b97;
+
+  /* Accent: fill, text on the fill, and the accent used as text */
+  --desktop-accent: #f2a65a;
+  --desktop-accent-hover: #ffbf80;
+  --desktop-accent-text: #1a1206;
+  --desktop-accent-ink: #f2a65a;
+  --desktop-accent-soft: rgb(242 166 90 / 14%);
+  --desktop-accent-faint: rgb(242 166 90 / 6%);
+  --desktop-accent-line: rgb(242 166 90 / 35%);
+  --desktop-accent-ring: rgb(242 166 90 / 18%);
+  --desktop-focus: #f2a65a;
+
+  /* Status */
+  --desktop-success: #5fd39a;
+  --desktop-success-text: #5fd39a;
+  --desktop-success-soft: rgb(95 211 154 / 12%);
+  --desktop-warning: #e0af68;
+  --desktop-error: #ff7a7a;
+  --desktop-error-text: #ff9a9a;
+  --desktop-error-soft: rgb(255 122 122 / 14%);
+  --desktop-error-surface: rgb(255 122 122 / 10%);
+  --desktop-error-border: rgb(255 122 122 / 32%);
+  --desktop-info: #7ab8ff;
+  --desktop-info-text: #7ab8ff;
+  --desktop-info-soft: rgb(122 184 255 / 12%);
+
+  /* Depth */
+  --desktop-overlay: rgb(5 6 8 / 70%);
+  --desktop-shadow-color: rgb(0 0 0 / 40%);
+  --desktop-shadow-dialog: 0 24px 64px rgb(0 0 0 / 55%);
 
   /* Editor */
-  --desktop-warning: #e8b84f;
-  --desktop-accent-ink: #e7c38f;
-  --desktop-syntax-comment: #cbbba7;
-  --desktop-syntax-keyword: #e58a62;
-  --desktop-syntax-string: #d7aa6f;
-  --desktop-syntax-number: #e7c38f;
-  --desktop-syntax-type: #e7c38f;
-  --desktop-syntax-function: #d7aa6f;
-  --desktop-syntax-property: #f5ede1;
-  --desktop-line-number: #987e62;
-  --desktop-line-highlight: #2d2016;
-  --desktop-selection: rgb(114 88 60 / 50%);
-  --desktop-find: rgb(114 88 60 / 60%);
-  --desktop-find-other: rgb(114 88 60 / 40%);
-  --desktop-diff-add: rgb(114 88 60 / 40%);
-  --desktop-diff-remove: rgb(180 85 45 / 20%);
-  --desktop-diff-add-line: rgb(114 88 60 / 20%);
-  --desktop-diff-remove-line: rgb(180 85 45 / 12%);
-  --desktop-scrollbar: rgb(152 126 98 / 33%);
-  --desktop-scrollbar-hover: rgb(215 170 111 / 40%);
-  --desktop-scrollbar-active: rgb(231 195 143 / 53%);
-  --desktop-shadow-color: rgb(0 0 0 / 40%);
+  --desktop-line-number: #4f5561;
+  --desktop-line-highlight: rgb(242 166 90 / 10%);
+  --desktop-selection: rgb(122 184 255 / 24%);
+  --desktop-find: rgb(242 166 90 / 34%);
+  --desktop-find-other: rgb(242 166 90 / 18%);
+  --desktop-diff-add: rgb(95 211 154 / 18%);
+  --desktop-diff-remove: rgb(255 122 122 / 18%);
+  --desktop-diff-add-line: rgb(95 211 154 / 9%);
+  --desktop-diff-remove-line: rgb(255 122 122 / 9%);
+  --desktop-scrollbar: rgb(155 161 173 / 18%);
+  --desktop-scrollbar-hover: rgb(155 161 173 / 30%);
+  --desktop-scrollbar-active: rgb(155 161 173 / 42%);
+  --desktop-syntax-keyword: #ff9e64;
+  --desktop-syntax-string: #9ece6a;
+  --desktop-syntax-function: #7ab8ff;
+  --desktop-syntax-number: #e0af68;
+  --desktop-syntax-comment: #7c828e;
+  --desktop-syntax-property: #e7e9ee;
+  --desktop-syntax-type: #7ab8ff;
+  --desktop-badge-js: #f2c94c;
 
   /* Terminal */
-  --desktop-ansi-black: var(--coffee-deep);
-  --desktop-ansi-bright-black: var(--tan);
-  --desktop-ansi-red: var(--window-close);
-  --desktop-ansi-green: var(--window-success);
-  --desktop-ansi-yellow: var(--window-warn);
-  --desktop-ansi-blue: var(--coffee-eyebrow);
-  --desktop-ansi-magenta: var(--coffee-accent);
-  --desktop-ansi-cyan: var(--coffee-star);
-  --desktop-ansi-white: var(--cream);
+  --desktop-terminal: #0f1013;
+  --desktop-terminal-text: #e7e9ee;
+  --desktop-ansi-black: #2a2d35;
+  --desktop-ansi-bright-black: #858b97;
+  --desktop-ansi-red: #ff7a7a;
+  --desktop-ansi-green: #5fd39a;
+  --desktop-ansi-yellow: #e0af68;
+  --desktop-ansi-blue: #7ab8ff;
+  --desktop-ansi-magenta: #c9a4ff;
+  --desktop-ansi-cyan: #6fd3d3;
+  --desktop-ansi-white: #e7e9ee;
 }
