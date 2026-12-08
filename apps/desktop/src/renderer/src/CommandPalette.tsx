@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef } from "react";
+import { Fragment, useEffect, useMemo, useReducer, useRef } from "react";
 import {
   commandShortcutLabel,
   filterCommands,
@@ -108,13 +108,17 @@ export default function CommandPalette({ commands, openToken, onClosed }: Comman
           {results.length === 0 ? (
             <div className="command-palette-empty">No commands match “{state.query}”.</div>
           ) : results.map((command, index) => {
+            // Headings appear where the category changes; the result order is untouched.
+            const group = command.name.split(":")[0];
+            const heading = group !== results[index - 1]?.name.split(":")[0];
             const shortcut = commandShortcutLabel(command.shortcut, navigator.platform.startsWith("Mac") ? "darwin" : "other");
             const selected = index === selectedIndex;
             return (
+              <Fragment key={command.id}>
+              {heading && <div className="command-palette-group" role="presentation">{group}</div>}
               <button
                 type="button"
                 id={`command-${command.id}`}
-                key={command.id}
                 role="option"
                 aria-selected={selected}
                 aria-disabled={Boolean(command.disabledReasonText)}
@@ -133,9 +137,13 @@ export default function CommandPalette({ commands, openToken, onClosed }: Comman
                 </span>
                 {shortcut && <kbd>{shortcut}</kbd>}
               </button>
+              </Fragment>
             );
           })}
         </div>
+        <footer className="command-palette-footer" aria-hidden="true">
+          <span>↑↓ to move</span><span>↵ to run</span><span>esc to close</span><span>{results.length} result{results.length === 1 ? "" : "s"}</span>
+        </footer>
       </section>
     </div>
   );

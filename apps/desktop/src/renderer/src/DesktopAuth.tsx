@@ -27,8 +27,8 @@ function AuthenticationScreen({ state }: { state: DesktopAuthState }) {
       <section className="auth-card" aria-labelledby="desktop-sign-in-title">
         <div className="auth-brand-mark" aria-hidden="true">P</div>
         <p className="auth-eyebrow">Proactive AI IDE</p>
-        <h1 id="desktop-sign-in-title">Sign in to your workspace</h1>
-        <p className="auth-intro">Use the same account as the Proactive AI Workspace web app.</p>
+        <h1 id="desktop-sign-in-title">Sign in to Proactive·AI</h1>
+        <p className="auth-intro">Use the same account as the web workspace.</p>
         <form onSubmit={(event) => void submit(event)}>
           <label>
             <span>Email</span>

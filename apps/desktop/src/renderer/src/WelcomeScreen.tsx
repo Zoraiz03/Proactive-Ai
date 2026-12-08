@@ -1,3 +1,4 @@
+import { FolderIcon, LockIcon } from "./ExplorerIcons";
 import { useCallback, useEffect, useState } from "react";
 import type { OpenWorkspace, RecentWorkspace } from "../../shared/workspace";
 
@@ -69,25 +70,43 @@ export default function WelcomeScreen({ onBeforeOpen, onWorkspaceOpened, refresh
     else setError(result.error);
   };
 
+  const mac = navigator.platform.startsWith("Mac");
+  const shortcuts = [
+    ["Command palette", mac ? "⌘⇧P" : "Ctrl+Shift+P"],
+    ["Ask Observer", mac ? "⌘↵" : "Ctrl+Enter"],
+    ["Find in files", mac ? "⌘⇧F" : "Ctrl+Shift+F"],
+    ["Settings", mac ? "⌘," : "Ctrl+,"],
+  ];
+
   return (
     <div className="welcome-screen">
       <section className="welcome-card" aria-labelledby="welcome-title">
         <div className="welcome-heading">
-          <span className="welcome-logo" aria-hidden="true">P</span>
+          <span className="welcome-logo" aria-hidden="true"><span /></span>
           <div>
-            <h2 id="welcome-title">Welcome to Proactive AI IDE</h2>
-            <p>Open a local project to start coding.</p>
+            <h2 id="welcome-title">Proactive·AI</h2>
+            <p>Focused AI help, when you ask for it.</p>
           </div>
         </div>
 
+        <div className="welcome-start">
+        <h3>Start</h3>
         <button
           type="button"
           className="welcome-open-button"
           onClick={() => void openFolder()}
           disabled={openingPath !== null}
         >
-          {openingPath === "__picker__" ? "Opening…" : "Open Folder"}
+          <FolderIcon />
+          {openingPath === "__picker__" ? "Opening…" : "Open Folder…"}
         </button>
+        <h3>Shortcuts</h3>
+        <dl className="welcome-shortcuts">
+          {shortcuts.map(([label, keys]) => <div key={label}><dt>{label}</dt><dd><kbd>{keys}</kbd></dd></div>)}
+        </dl>
+        </div>
+
+        <div className="welcome-recents">
 
         <div className="recent-projects-heading">
           <h3>Recent Projects</h3>
@@ -113,7 +132,7 @@ export default function WelcomeScreen({ onBeforeOpen, onWorkspaceOpened, refresh
                   onClick={() => void reopen(project)}
                   disabled={openingPath !== null}
                 >
-                  <span className="recent-project-icon" aria-hidden="true">▸</span>
+                  <span className="recent-project-icon" aria-hidden="true">{project.displayName.slice(0, 1).toUpperCase()}</span>
                   <span className="recent-project-details">
                     <strong>{project.displayName}</strong>
                     <span>{project.displayPath}</span>
@@ -135,6 +154,8 @@ export default function WelcomeScreen({ onBeforeOpen, onWorkspaceOpened, refresh
             ))}
           </ul>
         )}
+        </div>
+        <p className="welcome-privacy"><LockIcon />Local-first: your project files stay on this device. Manual Observer requests are previewed before sending.</p>
       </section>
     </div>
   );
