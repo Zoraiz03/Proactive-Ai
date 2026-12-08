@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import ContextMenu, { type ContextMenuItem } from "./ContextMenu";
 import { creationParent, explorerMenu, parentPath, type ExplorerCommand } from "./explorer-actions";
-import { ChevronIcon, CollapseAllIcon, FileIcon, NewFileIcon, NewFolderIcon, RefreshIcon } from "./ExplorerIcons";
+import { ChevronIcon, CollapseAllIcon, FileIcon, FolderIcon, NewFileIcon, NewFolderIcon, RefreshIcon } from "./ExplorerIcons";
+import { fileBadge } from "./file-badge";
 import { workspaceEntryContainsPath } from "../../shared/workspace-paths";
 import type {
   OpenWorkspace,
@@ -35,6 +36,7 @@ function menuRequestBelow(element: HTMLElement): MenuRequest {
 }
 
 interface TreeEntryProps {
+  gitMarks: ReadonlyMap<string, string>;
   menuPath: string | null;
   onMenu: (entry: WorkspaceEntry, request: MenuRequest) => void;
   entry: WorkspaceEntry;
@@ -62,6 +64,7 @@ function TreeEntry({
   onSelectFile,
   menuPath,
   onMenu,
+  gitMarks,
 }: TreeEntryProps) {
   const [children, setChildren] = useState<WorkspaceEntry[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -112,6 +115,8 @@ function TreeEntry({
   const isSelected = selectedPath === entry.relativePath;
   const isDirectory = entry.kind === "directory";
   const isActive = !isDirectory && activeFilePath === entry.relativePath;
+  const badge = isDirectory ? "" : fileBadge(entry.name);
+  const mark = isDirectory ? undefined : gitMarks.get(entry.relativePath);
 
   return (
     <li
@@ -145,9 +150,17 @@ function TreeEntry({
           onMenu(entry, menuRequestBelow(event.currentTarget));
         }}
       >
-        <span className="tree-icon" aria-hidden="true">{isDirectory ? <ChevronIcon open={expanded} /> : <FileIcon />}</span>
+        {isDirectory ? (
+          <><span className="tree-icon" aria-hidden="true"><ChevronIcon open={expanded} /></span><span className="tree-icon folder-icon" aria-hidden="true"><FolderIcon /></span></>
+        ) : badge ? (
+          // Drawn from an attribute so the row's text is just the file name.
+          <span className="tree-icon file-badge" data-badge={badge} aria-hidden="true" />
+        ) : (
+          <span className="tree-icon" aria-hidden="true"><FileIcon /></span>
+        )}
         <span className="tree-name">{entry.name}</span>
         {entry.isSymbolicLink && <span className="symlink-mark">↗</span>}
+        {mark && <span className="git-mark" data-mark={mark} title={`Git status: ${mark}`} />}
       </button>
 
       {expanded && (
@@ -174,6 +187,7 @@ function TreeEntry({
                   onSelectFile={onSelectFile}
                   menuPath={menuPath}
                   onMenu={onMenu}
+                  gitMarks={gitMarks}
                 />
               ))}
             </ul>
@@ -204,6 +218,7 @@ interface ExplorerProps {
   commandRequest: { token: number; action: "open-folder" | "new-file" | "new-folder" } | null;
   confirmBeforeDelete: boolean;
   revealRequest?: { relativePath: string; token: number } | null;
+  gitMarks?: ReadonlyMap<string, string>;
   canAddToContext: (entry: WorkspaceEntry) => boolean;
   onAddFileToContext: (entry: WorkspaceEntry) => void;
 }
@@ -227,6 +242,7 @@ export default function Explorer({
   revealRequest,
   canAddToContext,
   onAddFileToContext,
+  gitMarks = new Map(),
 }: ExplorerProps) {
   const [workspace, setWorkspace] = useState<OpenWorkspace | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
@@ -528,7 +544,11 @@ export default function Explorer({
   };
 
   const menuItems: ContextMenuItem[] = !menu ? [] : menu.kind === "overflow"
-    ? [{ label: "Open Folder…", onSelect: () => void openFolder() }]
+    ? [
+        { label: "Open Folder…", onSelect: () => void openFolder() },
+        // Also here because the Refresh icon is hidden when the sidebar is very narrow.
+        ...(workspace ? ["separator" as const, { label: "Refresh", onSelect: () => void refreshTree() }] : []),
+      ]
     : explorerMenu(menu.entry, Boolean(menu.entry && canAddToContext(menu.entry))).map((item) =>
         item === "separator" ? item : { label: item.label, danger: item.danger, onSelect: () => runCommand(item.command, menu.entry) });
   const menuPath = menu?.kind === "tree" ? menu.entry?.relativePath ?? null : null;
@@ -538,6 +558,14 @@ export default function Explorer({
     <div className="explorer-content">
       <div className="sidebar-heading explorer-heading">
         <span>Explorer</span>
+        {workspace && (
+          <div className="workspace-toolbar" role="toolbar" aria-label="Workspace actions">
+            <button type="button" className="explorer-icon-button" aria-label="New File" title="New File" onClick={() => startCreate("create-file")}><NewFileIcon /></button>
+            <button type="button" className="explorer-icon-button" aria-label="New Folder" title="New Folder" onClick={() => startCreate("create-directory")}><NewFolderIcon /></button>
+            <button type="button" className="explorer-icon-button toolbar-refresh" aria-label="Refresh Explorer" title="Refresh Explorer" disabled={refreshing} onClick={() => void refreshTree()}><RefreshIcon /></button>
+            <button type="button" className="explorer-icon-button" aria-label="Collapse All Folders" title="Collapse All Folders" onClick={collapseAll}><CollapseAllIcon /></button>
+          </div>
+        )}
         <button
           type="button"
           className="explorer-icon-button"
@@ -581,12 +609,6 @@ export default function Explorer({
               <ChevronIcon open={rootExpanded} />
               <span className="workspace-name">{workspace.name}</span>
             </button>
-            <div className="workspace-toolbar" role="toolbar" aria-label="Workspace actions">
-              <button type="button" className="explorer-icon-button" aria-label="New File" title="New File" onClick={() => startCreate("create-file")}><NewFileIcon /></button>
-              <button type="button" className="explorer-icon-button" aria-label="New Folder" title="New Folder" onClick={() => startCreate("create-directory")}><NewFolderIcon /></button>
-              <button type="button" className="explorer-icon-button" aria-label="Refresh Explorer" title="Refresh Explorer" disabled={refreshing} onClick={() => void refreshTree()}><RefreshIcon /></button>
-              <button type="button" className="explorer-icon-button" aria-label="Collapse All Folders" title="Collapse All Folders" onClick={collapseAll}><CollapseAllIcon /></button>
-            </div>
           </div>
           <div
             className="workspace-tree"
@@ -610,6 +632,7 @@ export default function Explorer({
                     onSelectEntry={setSelectedEntry}
                     onSelectFile={onSelectFile}
                     menuPath={menuPath}
+                    gitMarks={gitMarks}
                     onMenu={(target, request) => openMenu({ kind: "tree", entry: target, ...request })}
                   />
                 ))}

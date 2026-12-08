@@ -1,4 +1,4 @@
-import { THEMES } from "./themes";
+import ThemePicker from "./ThemePicker";
 import { useEffect, useMemo, useState } from "react";
 import { OBSERVER_MODE_LABELS, OBSERVER_PROVIDER_LABELS, OBSERVER_PROVIDERS, type ObserverProvider } from "../../shared/observer";
 import {
@@ -73,9 +73,9 @@ interface Props {
   onSignOut: () => void;
 }
 
-const Toggle = ({ label, checked, onChange, disabled = false }: { label: string; checked: boolean; onChange: (value: boolean) => void; disabled?: boolean }) => (
+const Toggle = ({ label, description, checked, onChange, disabled = false }: { label: string; description?: string; checked: boolean; onChange: (value: boolean) => void; disabled?: boolean }) => (
   <div className={`setting-row toggle-row${disabled ? " disabled" : ""}`}>
-    <span>{label}</span>
+    <span>{label}{description && <small className="setting-hint">{description}</small>}</span>
     <button
       type="button"
       className="setting-switch"
@@ -149,11 +149,11 @@ export default function SettingsPanel(props: Props) {
           <section className="settings-content-card">
           {active === "General" && <>
             <h3>General</h3>
-            <label className="setting-row"><span>Theme</span><select value={local.theme} onChange={(e) => setLocal({ ...local, theme: e.target.value as LocalSettings["theme"] })}><option value="system">System</option>{THEMES.map((theme) => <option key={theme.id} value={theme.id}>{theme.label}</option>)}</select></label>
-            <label className="setting-row"><span>Startup behavior</span><select value={local.startupBehavior} onChange={(e) => setLocal({ ...local, startupBehavior: e.target.value as LocalSettings["startupBehavior"] })}><option value="welcome">Show Welcome screen</option><option value="reopen_last">Reopen last project</option></select></label>
-            <Toggle label="Confirm before deleting files" checked={local.confirmBeforeDelete} onChange={(value) => setLocal({ ...local, confirmBeforeDelete: value })} />
-            <Toggle label="Restore open tabs when reopening a project" checked={local.restoreOpenTabs} onChange={(value) => setLocal({ ...local, restoreOpenTabs: value })} />
-            <button className="primary" onClick={() => void saveLocal()}>Save local settings</button>
+            <ThemePicker value={local.theme} onChange={(theme) => setLocal({ ...local, theme })} />
+            <label className="setting-row"><span>Startup behavior<small className="setting-hint">What opens when you launch the app.</small></span><select value={local.startupBehavior} onChange={(e) => setLocal({ ...local, startupBehavior: e.target.value as LocalSettings["startupBehavior"] })}><option value="welcome">Show Welcome screen</option><option value="reopen_last">Reopen last project</option></select></label>
+            <Toggle label="Confirm before deleting files" description="Ask before a file or folder is permanently deleted." checked={local.confirmBeforeDelete} onChange={(value) => setLocal({ ...local, confirmBeforeDelete: value })} />
+            <Toggle label="Restore open tabs when reopening a project" description="Your tabs come back when you reopen the folder." checked={local.restoreOpenTabs} onChange={(value) => setLocal({ ...local, restoreOpenTabs: value })} />
+            <div className="settings-actions"><button className="primary" onClick={() => void saveLocal()}>Save local settings</button></div>
           </>}
           {active === "Editor" && <>
             <h3>Editor</h3>
@@ -170,7 +170,7 @@ export default function SettingsPanel(props: Props) {
             {props.providers.map((provider) => <div className="provider-card" key={provider.provider}><strong>{provider.label}</strong><span>{provider.systemProvided ? "System key available" : "No system key"} · {provider.userKeyConfigured ? "User key configured" : "No user key"} · {provider.available ? "Available" : "Unavailable"}</span></div>)}
             <label className="setting-row"><span>Default provider</span><select value={synced.preferredProvider} onChange={(e) => { const provider = e.target.value as ObserverProvider; setSynced({ ...synced, preferredProvider: provider, preferredModel: PROVIDER_MODELS[provider][0] }); }}>{OBSERVER_PROVIDERS.map((provider) => { const status = props.providers.find((item) => item.provider === provider); return <option key={provider} value={provider} disabled={status ? !status.available : false}>{OBSERVER_PROVIDER_LABELS[provider]}</option>; })}</select></label>
             <label className="setting-row"><span>Default model</span><select value={synced.preferredModel} onChange={(e) => setSynced({ ...synced, preferredModel: e.target.value })}>{PROVIDER_MODELS[synced.preferredProvider].map((model) => <option key={model}>{model}</option>)}</select></label>
-            <button className="primary" onClick={() => void saveSynced()}>Save model preference</button>
+            <div className="settings-actions"><button className="primary" onClick={() => void saveSynced()}>Save model preference</button></div>
           </>}
           {active === "API Keys" && <>
             <h3>API Keys</h3><p>Keys are encrypted and used only by the server. Stored values cannot be read back.</p>
@@ -213,8 +213,7 @@ export default function SettingsPanel(props: Props) {
             <Toggle label="Require complete diff review" checked onChange={() => undefined} disabled />
             <Toggle label="Allow automatic command execution" checked={false} onChange={() => undefined} disabled />
             <p>Multi-file changes are all-or-nothing and always create one local rollback bundle before writing.</p>
-            <button onClick={() => void saveLocal()}>Save local Observer settings</button>
-            <button className="primary" onClick={() => void saveSynced()}>Save Observer settings</button>
+            <div className="settings-actions"><button onClick={() => void saveLocal()}>Save local Observer settings</button><button className="primary" onClick={() => void saveSynced()}>Save Observer settings</button></div>
           </>}
           {active === "Observer Insights" && <ObserverInsightsSettings local={local} onChange={setLocal} onSave={props.onSaveLocal} />}
           {active === "Documentation Impact" && <>
@@ -246,7 +245,7 @@ export default function SettingsPanel(props: Props) {
           {active === "Privacy" && <>
             <MemoryPanel workspaceId={props.memoryWorkspaceId} />
             <MemoryContextPreview key={`${props.memoryContextSeed?.workspaceId}:${props.memoryContextSeed?.path}`} seed={props.memoryContextSeed} />
-            <h3>Privacy</h3><p>Manual Observer requests show focused context before sending. The separate, session-only Auto-explain switch in Observer can send bounded failed-run code and errors automatically after explicit consent. It never includes Context Tray items or edits files.</p>
+            <h4>Privacy</h4><p>Manual Observer requests show focused context before sending. The separate, session-only Auto-explain switch in Observer can send bounded failed-run code and errors automatically after explicit consent. It never includes Context Tray items or edits files.</p>
             <Toggle label="Never send .env files" checked disabled onChange={() => undefined} />
             <Toggle label="Never send credentials, private keys, tokens, or secret files" checked disabled onChange={() => undefined} />
             <div className="mandatory-exclusions"><strong>Permanent secret exclusions</strong><code>{MANDATORY_SECRET_EXCLUSIONS.join(", ")}</code></div>
@@ -263,7 +262,7 @@ export default function SettingsPanel(props: Props) {
           {active === "Data and History" && <>
             <h3>Data and History</h3><p>Theme, editor choices, exclusions, and recent project paths are local. Provider preferences and Observer history choices are stored in Supabase. Account deletion is not available yet.</p>
             <label className="setting-row"><span>Observer checkpoint retention</span><input type="number" min="1" max="100" value={local.checkpointRetentionLimit} onChange={(e) => setLocal({ ...local, checkpointRetentionLimit: Number(e.target.value) })} /></label>
-            <button className="primary" onClick={() => void saveLocal()}>Save retention setting</button>
+            <div className="settings-actions"><button className="primary" onClick={() => void saveLocal()}>Save retention setting</button></div>
             <div className="danger-actions"><button onClick={() => void destructive("Reset all local settings to defaults?", props.onResetLocal, "Local settings reset.")}>Reset local settings</button><button onClick={() => void destructive("Clear recent-project history from this device?", props.onClearRecents, "Recent projects cleared.")}>Clear recent-project history</button><button onClick={() => void destructive("Clear local Observer/context history from this device? This does not delete existing Supabase suggestion records.", props.onClearHistory, "Local Observer/context history cleared.")}>Clear local Observer/context history</button><button onClick={() => void destructive("Clear all local Observer rollback checkpoints?", props.onClearCheckpoints, "Local checkpoints cleared.")}>Clear Local Checkpoints</button><button onClick={() => { if (window.confirm("Sign out of Proactive AI IDE?")) props.onSignOut(); }}>Sign out</button></div>
           </>}
           </section>

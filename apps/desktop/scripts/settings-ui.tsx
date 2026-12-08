@@ -1,6 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import "../src/renderer/src/theme.css";
+import '../src/renderer/src/themes/load';
 import "../src/renderer/src/styles.css";
 import SettingsPanel from "../src/renderer/src/SettingsPanel";
 import { DEFAULT_LOCAL_SETTINGS, DEFAULT_SYNCED_SETTINGS } from "../src/shared/settings";

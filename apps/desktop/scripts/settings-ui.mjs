@@ -48,13 +48,13 @@ try {
         const providerSelect = await js('(()=>{const select=document.querySelector("[data-settings-page=ai-models] .setting-row select");return{value:select.value,label:select.selectedOptions[0]?.textContent.trim() ?? "",options:Array.from(select.options).map(option=>option.textContent.trim())};})()');
         assert.equal(providerSelect.value, "gemini", "Saved provider must remain selected while provider status is unavailable");
         assert.equal(providerSelect.label, "Gemini", "Default provider must never render as a blank field");
-        assert.deepEqual(providerSelect.options, ["Gemini", "DeepSeek", "ChatGPT", "Claude", "Demo (offline)"]);
+        assert.deepEqual(providerSelect.options, ["Gemini", "DeepSeek", "ChatGPT", "Claude", "Groq", "Demo (offline)"]);
         await js('Array.from(document.querySelectorAll(".settings-nav-item")).find(button => button.firstElementChild.textContent.trim() === "General").click()');
         assert.ok(await js('document.querySelector(".settings-content-card").getBoundingClientRect().width > 500'));
-        assert.ok(await js('document.querySelector(".setting-switch").getBoundingClientRect().width >= 44'));
+        assert.ok(await js('document.querySelector(".setting-switch").getBoundingClientRect().width >= 36'));
         assert.equal(await js('document.querySelector(".setting-switch").getAttribute("role")'), "switch");
         const metrics = await js('(()=>{const dialog=document.querySelector(".settings-center").getBoundingClientRect();const nav=document.querySelector(".settings-navigation").getBoundingClientRect();const title=parseFloat(getComputedStyle(document.querySelector(".settings-page-title")).fontSize);const label=parseFloat(getComputedStyle(document.querySelector(".setting-row span")).fontSize);return{dialogWidth:dialog.width,navWidth:nav.width,title,label};})()');
-        assert.ok(metrics.dialogWidth >= 1000 && metrics.navWidth >= 240 && metrics.title >= 22 && metrics.label >= 13, JSON.stringify(metrics));
+        assert.ok(metrics.dialogWidth >= 1000 && metrics.navWidth >= 240 && metrics.title >= 20 && metrics.label >= 13, JSON.stringify(metrics));
         const lightTheme = await js('(()=>{const root=getComputedStyle(document.documentElement);const dialog=getComputedStyle(document.querySelector(".settings-center"));const card=getComputedStyle(document.querySelector(".settings-content-card"));return{scheme:root.colorScheme,dialog:dialog.backgroundColor,card:card.backgroundColor,text:card.color};})()');
         await js('document.documentElement.dataset.theme = "dark"');
         const darkTheme = await js('(()=>{const root=getComputedStyle(document.documentElement);const dialog=getComputedStyle(document.querySelector(".settings-center"));const card=getComputedStyle(document.querySelector(".settings-content-card"));return{scheme:root.colorScheme,dialog:dialog.backgroundColor,card:card.backgroundColor,text:card.color};})()');

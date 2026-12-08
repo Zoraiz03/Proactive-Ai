@@ -1,3 +1,4 @@
+import { gitStatus } from "./git-status";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   detectDocumentationRelationships,
@@ -58,7 +59,7 @@ async function discoverChanges(settings: LocalSettings, sessionChanges: ChangedC
   const changes: ChangedCodeSource[] = [];
   let gitState: "repository" | "not_repository" | "missing_git" | "error" = "error";
   if (settings.documentationUseGit) {
-    const status = await window.git.status();
+    const status = await gitStatus();
     if (status.ok) {
       gitState = status.value.state;
       if (status.value.state === "repository") for (const file of status.value.files) {

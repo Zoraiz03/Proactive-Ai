@@ -18,7 +18,7 @@ import Editor from "@monaco-editor/react";
 import { AUTOMATIC_RUN_CONFIG, AUTOMATIC_RUN_OFF, type AutomaticRunState } from "../../shared/automatic-run";
 import AutomaticRunCard from "./AutomaticRunCard";
 import type { editor as MonacoEditor } from "monaco-editor";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { isEditorTextFile, monacoLanguageForFile } from "../../shared/languages";
 import {
   extractMarkdownHeadings,
@@ -51,6 +51,7 @@ import {
   CODE_OBSERVER_MODES,
   DOCUMENT_OBSERVER_MODES,
   OBSERVER_MODE_LABELS,
+  OBSERVER_PROVIDER_LABELS,
   relevantObserverRunError,
   type ObserverMode,
   type ObserverProvider,
@@ -139,6 +140,10 @@ import ModalFocusManager from "./ModalFocusManager";
 import { validateDocumentationEdit, type DocumentationUpdateContext } from "../../shared/documentation-update";
 import { editorThemeForResolvedTheme } from "./theme-color";
 import { resolveTheme, type ThemeId } from "./themes";
+import StatusBar from "./StatusBar";
+import { fileBadge } from "./file-badge";
+import { GIT_MARKS, gitStatus, useGitStatus } from "./git-status";
+import { BranchIcon, DocsIcon, FilesIcon, SearchIcon } from "./ExplorerIcons";
 import { isJavaPath, useJavaSupport } from "./java-support";
 import { stripAnsi } from "../../shared/ansi";
 import type { JavaStatus } from "../../shared/java";
@@ -326,6 +331,7 @@ export function EditorWorkspace({
   java,
 }: EditorWorkspaceProps) {
   const memoryWorkspaceRef = useRef(memoryWorkspaceId);
+  const [cursorLine, setCursorLine] = useState(1);
   memoryWorkspaceRef.current = memoryWorkspaceId;
   const activeTab = tabs.find((tab) => tab.file.relativePath === activePath) ?? null;
   const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null);
@@ -381,6 +387,7 @@ export function EditorWorkspace({
 
   const support = activeTab ? runSupport(activeTab.file.name) : "unsupported";
   const markdownActive = Boolean(activeTab && isMarkdownFile(activeTab.file.name));
+  const symbol = activeTab && !markdownActive ? currentSymbolContext(activeTab.draft, cursorLine)?.name ?? null : null;
   const headings = useMemo(
     () => markdownActive && activeTab ? extractMarkdownHeadings(activeTab.draft) : [],
     [activeTab, markdownActive]
@@ -420,6 +427,7 @@ export function EditorWorkspace({
   return (
     <div className="editor-workspace">
       {tabs.length > 0 && (
+        <div className="editor-tabbar">
         <div className="editor-tabs" role="tablist" aria-label="Open files">
           {tabs.map((tab) => {
             const active = tab.file.relativePath === activePath;
@@ -436,6 +444,7 @@ export function EditorWorkspace({
                   className="editor-tab-main"
                   onClick={() => onActivate(tab.file.relativePath)}
                 >
+                  <span className="file-badge" data-badge={fileBadge(tab.file.name)} aria-hidden="true" />
                   <span className="editor-tab-name">{tab.file.name}</span>
                   {isDirty(tab) && <span className="tab-dirty" aria-label="Unsaved changes">•</span>}
                   {tab.availability === "unavailable" && (
@@ -457,15 +466,55 @@ export function EditorWorkspace({
             );
           })}
         </div>
+        {/* File actions sit at the end of the tab strip. */}
+        {activeTab && <div className="editor-actions">
+          <details className="editor-context-actions">
+            <summary>Add to Context</summary>
+            <div>
+              <button type="button" onClick={() => onAddContext("selection")}>Add Selection</button>
+              {markdownActive
+                ? <button type="button" onClick={() => onAddContext("markdown_section")}>Add Current Section</button>
+                : <><button type="button" onClick={() => onAddContext("symbol")}>Add Current Symbol</button><button type="button" onClick={() => onAddContext("excerpt")}>Add File Excerpt</button></>}
+            </div>
+          </details>
+          {!markdownActive && (
+            <button
+              type="button"
+              className={running ? "run-button stop" : "run-button"}
+              onClick={running ? onStop : onRun}
+              disabled={!running && runDisabled}
+              title={running ? "Stop running file" : "Run current file (Ctrl+R / Cmd+R)"}
+            >
+              {running ? "■ Stop" : saveBeforeRun && support === "supported" ? "▶ Save & Run" : "▶ Run"}
+            </button>
+          )}
+          <button
+            type="button"
+            className="save-button"
+            onClick={() => onSave(activeTab.file.relativePath)}
+            disabled={
+              !isDirty(activeTab) ||
+              activeTab.saving ||
+              activeTab.availability === "unavailable" ||
+              Boolean(activeTab.externalConflict)
+            }
+            title={isDirty(activeTab) ? "Save (Ctrl+S / Cmd+S)" : "No unsaved changes"}
+          >
+            {activeTab.saving ? "Saving…" : "Save"}
+          </button>
+        </div>}
+        </div>
       )}
 
       {activeTab ? (
         <div className="file-editor">
           <div className="file-viewer-bar">
             <span className="active-file-name" title={activeTab.file.relativePath}>
-              {activeTab.file.relativePath}
+              {/* The separators stay "/" in the text and are drawn as chevrons. */}
+              {activeTab.file.relativePath.split("/").map((segment, index) => <Fragment key={`${index}-${segment}`}>{index > 0 && <span className="crumb-separator">/</span>}<span className="crumb">{segment}</span></Fragment>)}
               {isDirty(activeTab) && <span className="dirty-mark"> •</span>}
             </span>
+            {symbol && <span className="crumb-symbol" title="Function or class at the cursor">ƒ {symbol}</span>}
             {markdownActive && (
               <div className="documentation-toolbar" role="group" aria-label="Markdown view">
                 {(["edit", "preview", "split"] as const).map((mode) => (
@@ -481,15 +530,6 @@ export function EditorWorkspace({
                 ))}
               </div>
             )}
-            <details className="editor-context-actions">
-              <summary>Add to Context</summary>
-              <div>
-                <button type="button" onClick={() => onAddContext("selection")}>Add Selection</button>
-                {markdownActive
-                  ? <button type="button" onClick={() => onAddContext("markdown_section")}>Add Current Section</button>
-                  : <><button type="button" onClick={() => onAddContext("symbol")}>Add Current Symbol</button><button type="button" onClick={() => onAddContext("excerpt")}>Add File Excerpt</button></>}
-              </div>
-            </details>
             {!markdownActive && runHint && <span className="run-hint">{runHint}</span>}
             {javaStatus && javaStatus.state !== "idle" && (
               <span className={`java-status ${javaStatus.state}`} role="status" title={[javaStatus.message, javaStatus.projectJdk && `Project: ${javaStatus.projectJdk}`, javaStatus.serverJdk && `Language server: ${javaStatus.serverJdk}`].filter(Boolean).join("\n")}>
@@ -501,31 +541,6 @@ export function EditorWorkspace({
                 {activeTab.saveStatus.message}
               </span>
             )}
-            {!markdownActive && (
-              <button
-                type="button"
-                className={running ? "run-button stop" : "run-button"}
-                onClick={running ? onStop : onRun}
-                disabled={!running && runDisabled}
-                title={running ? "Stop running file" : "Run current file (Ctrl+R / Cmd+R)"}
-              >
-                {running ? "■ Stop" : saveBeforeRun && support === "supported" ? "▶ Save & Run" : "▶ Run"}
-              </button>
-            )}
-            <button
-              type="button"
-              className="save-button"
-              onClick={() => onSave(activeTab.file.relativePath)}
-              disabled={
-                !isDirty(activeTab) ||
-                activeTab.saving ||
-                activeTab.availability === "unavailable" ||
-                Boolean(activeTab.externalConflict)
-              }
-              title={isDirty(activeTab) ? "Save (Ctrl+S / Cmd+S)" : "No unsaved changes"}
-            >
-              {activeTab.saving ? "Saving…" : "Save"}
-            </button>
           </div>
           {activeTab.externalConflict ? (
             <div className="external-file-banner conflict" role="alert">
@@ -613,6 +628,7 @@ export function EditorWorkspace({
                 editorDisposablesRef.current = [
                   attachEditorMemory(instance, () => memoryWorkspaceRef.current, () => activePathRef.current),
                   instance.onDidChangeCursorSelection(emitObserverContext),
+                  instance.onDidChangeCursorPosition((event) => setCursorLine(event.position.lineNumber)),
                   instance.onDidChangeModelContent(emitObserverContext),
                   instance.onDidChangeModel(() => { liveReporter.current?.cancel(); lastEditorContent.current = instance.getValue(); liveDiagnostics.current = []; emitObserverContext(); }),
                 ];
@@ -1779,6 +1795,10 @@ export default function App({ user, onSignOut }: AppProps) {
   }, [selectFile]);
   const javaTabs = useMemo(() => tabs.map((tab) => ({ relativePath: tab.file.relativePath, draft: tab.draft, savedContent: tab.file.content })), [tabs]);
   const java = useJavaSupport(javaTabs, openedWorkspace?.workspaceId ?? null, openJavaLocation);
+  // Saves from this window are not reported by the file watcher, so they refresh the marks too.
+  const git = useGitStatus(workspaceOpen ? openedWorkspace?.workspaceId ?? null : null, gitRefreshToken, documentationSessionChanges.length + tabs.reduce((sum, tab) => sum + tab.file.modifiedAtMs, 0));
+  const gitMarks = useMemo(() => new Map(git?.state === "repository" ? git.files.map((file) => [file.relativePath, GIT_MARKS[file.kind]] as const) : []), [git]);
+  const changeCount = git?.state === "repository" ? git.totalFiles : 0;
 
   const focusSearchMatch = useCallback(async (match: WorkspaceSearchMatch) => {
     const name = match.relativePath.split("/").at(-1) ?? match.relativePath;
@@ -2841,7 +2861,11 @@ export default function App({ user, onSignOut }: AppProps) {
       <header className="top-bar">
         <div className="brand-mark" aria-hidden="true"><span /></div>
         <h1>Proactive·AI <span>IDE</span></h1>
-        <span className="phase-label">Secure workspace</span>
+        <button type="button" className="command-search" onClick={() => setCommandPaletteToken((current) => current + 1)} title="Command Palette (Ctrl+Shift+P / Cmd+Shift+P)">
+          <SearchIcon />
+          <span>{openedWorkspace && workspaceOpen ? `${openedWorkspace.name} — search commands` : "Search commands"}</span>
+          <kbd>{navigator.platform.startsWith("Mac") ? "⌘⇧P" : "Ctrl+Shift+P"}</kbd>
+        </button>
         <TopBarSettingsButton onClick={() => setSettingsOpen(true)} />
         <details className="user-menu">
           <summary title={user.email}>
@@ -2862,13 +2886,13 @@ export default function App({ user, onSignOut }: AppProps) {
 
       <div className="workspace-shell">
       <nav className="activity-bar" aria-label="Workspace views">
-        <button type="button" className={sidebarView === "explorer" ? "active" : ""} aria-current={sidebarView === "explorer" ? "page" : undefined} aria-label="Explorer" data-label="Explorer" onClick={() => setSidebarView("explorer")}><span aria-hidden="true">▱</span></button>
-        <button type="button" className={sidebarView === "search" ? "active" : ""} aria-current={sidebarView === "search" ? "page" : undefined} aria-label="Search" data-label="Search" onClick={() => { setSidebarView("search"); setSearchFocusToken((current) => current + 1); }}><span aria-hidden="true">⌕</span></button>
-        <button type="button" className={sidebarView === "source-control" ? "active" : ""} aria-current={sidebarView === "source-control" ? "page" : undefined} aria-label="Source Control" data-label="Source Control" title="Source Control (Ctrl/Cmd+Shift+G)" onClick={() => setSidebarView("source-control")}><span aria-hidden="true">⑂</span></button>
-        <button type="button" className={sidebarView === "documentation-impact" ? "active" : ""} aria-current={sidebarView === "documentation-impact" ? "page" : undefined} aria-label="Documentation impact" data-label="Docs" onClick={() => setSidebarView("documentation-impact")}><span aria-hidden="true">¶</span></button>
+        <button type="button" className={sidebarView === "explorer" ? "active" : ""} aria-current={sidebarView === "explorer" ? "page" : undefined} aria-label="Explorer" data-label="Explorer" onClick={() => setSidebarView("explorer")}><FilesIcon /></button>
+        <button type="button" className={sidebarView === "search" ? "active" : ""} aria-current={sidebarView === "search" ? "page" : undefined} aria-label="Search" data-label="Search" onClick={() => { setSidebarView("search"); setSearchFocusToken((current) => current + 1); }}><SearchIcon /></button>
+        <button type="button" className={sidebarView === "source-control" ? "active" : ""} aria-current={sidebarView === "source-control" ? "page" : undefined} aria-label="Source Control" data-label="Source Control" title="Source Control (Ctrl/Cmd+Shift+G)" onClick={() => setSidebarView("source-control")}><BranchIcon />{changeCount > 0 && <span className="activity-badge" aria-hidden="true">{changeCount > 99 ? "99+" : changeCount}</span>}</button>
+        <button type="button" className={sidebarView === "documentation-impact" ? "active" : ""} aria-current={sidebarView === "documentation-impact" ? "page" : undefined} aria-label="Documentation impact" data-label="Docs" onClick={() => setSidebarView("documentation-impact")}><DocsIcon /></button>
       </nav>
 
-      <div className="ide-layout" style={layoutStyle}>
+      <div className={`ide-layout${workspaceOpen ? "" : " welcome-only"}`} style={layoutStyle}>
         <aside className="panel explorer-panel">
           {/* The Explorer draws its own heading, which holds its overflow menu. */}
           {sidebarView !== "explorer" && <div className="sidebar-heading">{sidebarView === "search" ? "Search" : sidebarView === "source-control" ? "Source Control" : "Documentation"}</div>}
@@ -2888,6 +2912,7 @@ export default function App({ user, onSignOut }: AppProps) {
               commandRequest={explorerCommandRequest}
               confirmBeforeDelete={localSettings.confirmBeforeDelete}
               revealRequest={explorerRevealRequest}
+              gitMarks={gitMarks}
               canAddToContext={canAttachExplorerFile}
               onAddFileToContext={(entry) => void addExplorerFileContext(entry)}
             />
@@ -3087,6 +3112,7 @@ export default function App({ user, onSignOut }: AppProps) {
             onDisableProactiveAssist={disableProactiveAssist}
             usefulnessPrompt={usefulnessPrompt}
             onUsefulness={answerUsefulness}
+            hasFailedRun={runOutput?.status === "failed"}
             contextTrayItems={contextTrayItems}
             maximumContextCharacters={syncedSettings.maximumContextChars}
             webContextStatus={webContextStatus}
@@ -3122,10 +3148,13 @@ export default function App({ user, onSignOut }: AppProps) {
       </div>
       </div>
 
-      <footer className="status-bar">
-        <span>Local-first secure workspace</span>
-        <span>{hasDirtyTabs ? "Unsaved changes" : `${tabs.length} open file${tabs.length === 1 ? "" : "s"}`}</span>
-      </footer>
+      <StatusBar
+        branch={git?.state === "repository" ? git.branch : null}
+        files={hasDirtyTabs ? "Unsaved changes" : `${tabs.length} open file${tabs.length === 1 ? "" : "s"}`}
+        cursor={activeTab && observerSnapshot?.relativePath === activeTab.file.relativePath ? { line: observerSnapshot.cursorLine, column: observerSnapshot.cursorColumn } : null}
+        language={activeTab ? monacoLanguageForFile(activeTab.file.name) : null}
+        provider={OBSERVER_PROVIDER_LABELS[observerProvider]}
+      />
 
       {unsavedPrompt && (
         <div className="dialog-backdrop" role="presentation">
@@ -3171,7 +3200,7 @@ export default function App({ user, onSignOut }: AppProps) {
         onUndo={() => void undoDocumentationUpdate()}
         onPreview={() => { if (documentationUpdateView.stage === "applied") { setMarkdownViewModes((current) => ({ ...current, [documentationUpdateView.path]: "preview" })); void openDocumentationLocation(documentationUpdateView.path); setDocumentationUpdateView(null); } }}
         onRecheck={() => { setWorkspaceVersion((value) => value + 1); setSidebarView("documentation-impact"); setDocumentationUpdateView(null); }}
-        onGitDiff={() => { if (documentationUpdateView.stage === "applied") void window.git.status().then((status) => { if (status.ok && status.value.state === "repository") { const file = status.value.files.find((item) => item.relativePath === documentationUpdateView.path); if (file) void openGitDiff(file); } }); setDocumentationUpdateView(null); }}
+        onGitDiff={() => { if (documentationUpdateView.stage === "applied") void gitStatus().then((status) => { if (status.ok && status.value.state === "repository") { const file = status.value.files.find((item) => item.relativePath === documentationUpdateView.path); if (file) void openGitDiff(file); } }); setDocumentationUpdateView(null); }}
         onAddContext={() => { if (documentationUpdateRelationship) void addDocumentationRelationshipContext(documentationUpdateRelationship); }}
       />}
       <SettingsPanel memoryWorkspaceId={openedWorkspace?.workspaceId}

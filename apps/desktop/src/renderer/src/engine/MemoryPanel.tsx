@@ -9,7 +9,7 @@ export default function MemoryPanel({ workspaceId }: { workspaceId?: string }) {
   }, [workspaceId]);
   const status = view.status?.workspaceId === workspaceId ? view.status : null;
   return <section aria-labelledby="memory-panel-title" className="memory-panel">
-    <h3 id="memory-panel-title">Project memory</h3>
+    <h4 id="memory-panel-title">Project memory</h4>
     <p className="settings-description">Local file index and edit journal. This panel is read-only. Secret files and excluded content are not indexed. No AI request is made by this panel.</p>
     {!workspaceId ? <p>Open a project to view its memory.</p> : view.error ? <p role="alert">{view.error}</p> : view.loading ? <p role="status">Loading memory status…</p> : !status ? <p>No memory database open.</p> : <>
       <p role="status" aria-live="polite">{memoryStateLabel(status)}</p>

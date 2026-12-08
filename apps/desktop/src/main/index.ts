@@ -42,6 +42,8 @@ function createMainWindow(): BrowserWindow {
     backgroundColor: DESKTOP_WINDOW_BACKGROUND,
     title: "Proactive AI IDE",
     show: false,
+    // macOS draws its window buttons over the app's title bar; other systems keep their own frame.
+    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 15 } } : {}),
     webPreferences,
   });
 

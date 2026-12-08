@@ -1,3 +1,4 @@
+import { gitStatus } from "./git-status";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GitChangedFile, GitStatusSnapshot } from "../../shared/git";
 
@@ -21,7 +22,7 @@ export default function SourceControlPanel({ active, workspaceOpen, workspaceVer
     if (!workspaceOpen) { setStatus(null); setError(null); setLoading(false); return; }
     const sequence = ++requestSequence.current;
     setLoading(true); setError(null);
-    const result = await window.git.status();
+    const result = await gitStatus();
     if (sequence !== requestSequence.current) return;
     setLoading(false);
     if (result.ok) setStatus(result.value); else { setStatus(null); setError(result.error); }
