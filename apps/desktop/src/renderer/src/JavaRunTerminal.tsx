@@ -12,7 +12,8 @@ export default function JavaRunTerminal({ visible }: { visible: boolean }) {
 
   useEffect(() => {
     const host = hostRef.current;
-    if (!host) return;
+    // Component harnesses render the bottom panel without a runner bridge.
+    if (!host || !window.runner) return;
     const terminal = new Terminal({
       cursorBlink: true,
       cursorStyle: "bar",
