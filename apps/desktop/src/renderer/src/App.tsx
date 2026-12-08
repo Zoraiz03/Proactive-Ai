@@ -19,7 +19,7 @@ import { AUTOMATIC_RUN_CONFIG, AUTOMATIC_RUN_OFF, type AutomaticRunState } from 
 import AutomaticRunCard from "./AutomaticRunCard";
 import type { editor as MonacoEditor } from "monaco-editor";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { monacoLanguageForFile } from "../../shared/languages";
+import { isEditorTextFile, monacoLanguageForFile } from "../../shared/languages";
 import {
   extractMarkdownHeadings,
   isMarkdownFile,
@@ -1109,8 +1109,10 @@ export default function App({ user, onSignOut }: AppProps) {
     await attachTrayItem({ type: "task_failure", title: `Failed ${latestTaskFailure.kind}: ${latestTaskFailure.command}`, content: latestTaskFailure.summary, reason: "Explicitly attached failed controlled verification summary.", maximumCharacters: 8_000 });
   }, [appendOutput, attachTrayItem, latestTaskFailure]);
 
+  const canAttachExplorerFile = useCallback((entry: WorkspaceEntry) => entry.kind === "file" && !entry.isSymbolicLink && isEditorTextFile(entry.name) && !isMandatorySecretFile(entry.relativePath) && !isExcludedFromAiContext(entry.relativePath, localSettings.aiContextExclusions), [localSettings.aiContextExclusions]);
+
   const addExplorerFileContext = useCallback(async (entry: WorkspaceEntry) => {
-    if (entry.kind !== "file" || entry.isSymbolicLink || isMandatorySecretFile(entry.relativePath) || isExcludedFromAiContext(entry.relativePath, localSettings.aiContextExclusions)) { appendOutput("That file is unavailable or excluded from AI context.", "error"); return; }
+    if (!canAttachExplorerFile(entry)) { appendOutput("That file is unavailable or excluded from AI context.", "error"); return; }
     const result = await window.workspace.readFile(entry.relativePath);
     if (!result.ok) { appendOutput(result.error, "error"); return; }
     if (result.value.content.length > localSettings.contextMaximumFileCharacters) { appendOutput(`Complete file exceeds the ${localSettings.contextMaximumFileCharacters.toLocaleString()} character per-file limit. Attach an excerpt instead.`, "error"); return; }
@@ -1118,7 +1120,7 @@ export default function App({ user, onSignOut }: AppProps) {
     if (!window.confirm(`Attach complete file ${entry.relativePath}?\n\n${result.value.content.length.toLocaleString()} characters · ~${Math.ceil(result.value.content.length / 4).toLocaleString()} tokens\n\nPreview:\n${preview}${result.value.content.length > preview.length ? "…" : ""}`)) return;
     const projectRule = /(^|\/)(AGENTS\.md|README\.md|rules\.md)$/i.test(entry.relativePath);
     await attachTrayItem({ type: projectRule ? "project_rule" : "complete_file", title: `${projectRule ? "Project rule" : "Complete file"}: ${entry.name}`, content: result.value.content, relativePath: entry.relativePath, lineStart: 1, lineEnd: result.value.content.split(/\r?\n/).length, sourceContent: result.value.content, reason: projectRule ? "Explicitly attached project rule reference from Explorer." : "Explicitly attached complete text file from Explorer after confirmation.", maximumCharacters: localSettings.contextMaximumFileCharacters, completeFile: true });
-  }, [appendOutput, attachTrayItem, localSettings.aiContextExclusions, localSettings.contextMaximumFileCharacters]);
+  }, [appendOutput, attachTrayItem, canAttachExplorerFile, localSettings.contextMaximumFileCharacters]);
 
   const refreshTrayItem = useCallback(async (id: string) => {
     const item = contextTrayItems.find((candidate) => candidate.id === id);
@@ -2867,8 +2869,9 @@ export default function App({ user, onSignOut }: AppProps) {
 
       <div className="ide-layout" style={layoutStyle}>
         <aside className="panel explorer-panel">
-          <div className="sidebar-heading">{sidebarView === "explorer" ? "Explorer" : sidebarView === "search" ? "Search" : sidebarView === "source-control" ? "Source Control" : "Documentation"}</div>
-          <div className={`sidebar-view ${sidebarView === "explorer" ? "active" : ""}`}>
+          {/* The Explorer draws its own heading, which holds its overflow menu. */}
+          {sidebarView !== "explorer" && <div className="sidebar-heading">{sidebarView === "search" ? "Search" : sidebarView === "source-control" ? "Source Control" : "Documentation"}</div>}
+          <div className={`sidebar-view explorer-view ${sidebarView === "explorer" ? "active" : ""}`}>
             <Explorer
               openedWorkspace={openedWorkspace}
               workspaceOpen={workspaceOpen}
@@ -2884,6 +2887,7 @@ export default function App({ user, onSignOut }: AppProps) {
               commandRequest={explorerCommandRequest}
               confirmBeforeDelete={localSettings.confirmBeforeDelete}
               revealRequest={explorerRevealRequest}
+              canAddToContext={canAttachExplorerFile}
               onAddFileToContext={(entry) => void addExplorerFileContext(entry)}
             />
           </div>

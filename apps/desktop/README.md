@@ -75,9 +75,11 @@ npm run build
 
 Open a folder, choose a supported text/code file, edit it, and use the visible
 Save action or Ctrl+S / Cmd+S. Closing a dirty tab or replacing the workspace
-offers Save, Discard, and Cancel choices. Explorer actions create supported text
-files and folders, rename items, and delete files or empty folders after
-confirmation. External changes refresh expanded Explorer folders; clean files
+offers Save, Discard, and Cancel choices. The Explorer's workspace row has New
+File, New Folder, Refresh and Collapse All; right-click (or Shift+F10) a file or
+folder for its actions. These create supported text files and folders, rename
+items, and delete files or empty folders after confirmation. Open Folder is in the
+Explorer's "…" menu. External changes refresh expanded Explorer folders; clean files
 reload automatically, while dirty files offer Reload external version or Keep my
 local changes. After opening a workspace, choose New Terminal to start its shell;
 no terminal process starts automatically.

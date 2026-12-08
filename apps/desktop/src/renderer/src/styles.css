@@ -409,41 +409,6 @@ select {
   opacity: 0.65;
 }
 
-.explorer-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 5px;
-  padding: 0 10px 10px;
-}
-
-.explorer-actions button {
-  min-width: 0;
-  padding: 5px 4px;
-  border: 1px solid var(--bronze-40);
-  border-radius: 5px;
-  background: var(--desktop-selected);
-  color: var(--desktop-text);
-  font-size: 9px;
-  cursor: pointer;
-}
-
-.explorer-actions button:hover:not(:disabled) {
-  border-color: var(--bronze-40);
-  background: var(--desktop-selected);
-  color: var(--desktop-text);
-}
-
-.explorer-actions button:disabled {
-  color: var(--desktop-accent-hover);
-  cursor: default;
-  opacity: 0.65;
-}
-
-.explorer-actions button.danger:hover:not(:disabled) {
-  border-color: var(--desktop-error-border);
-  color: var(--desktop-error);
-}
-
 .explorer-empty {
   display: flex;
   flex: 1;
@@ -497,24 +462,6 @@ select {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.workspace-name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 6px 10px;
-  border-top: 1px solid var(--bronze-40);
-  border-bottom: 1px solid var(--bronze-40);
-  color: var(--desktop-text);
-  font-size: 10px;
-  font-weight: 750;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .tree-entry {
@@ -2794,7 +2741,6 @@ textarea:disabled {
 
 .search-input-row button,
 .search-toggles > button,
-.explorer-actions button,
 .open-folder-button {
   border-color: var(--desktop-border);
   background: var(--desktop-surface);
@@ -2803,8 +2749,7 @@ textarea:disabled {
 
 .search-input-row button:hover,
 .search-toggles > button:hover,
-.search-toggles > button.active,
-.explorer-actions button:hover:not(:disabled) {
+.search-toggles > button.active {
   border-color: var(--desktop-accent-hover);
   background: var(--desktop-hover);
   color: var(--desktop-text);
@@ -2828,7 +2773,6 @@ textarea:disabled {
   outline-color: var(--desktop-focus);
 }
 
-.workspace-name,
 .search-file-group > header {
   border-color: var(--desktop-border);
   background: var(--desktop-surface-subtle);
@@ -2868,7 +2812,6 @@ textarea:disabled {
   color: var(--desktop-text-muted);
 }
 
-.folder-icon,
 .file-row.active .tree-icon {
   color: var(--desktop-accent-hover);
 }
@@ -6952,3 +6895,132 @@ body,
 .java-status.unsupported {
   color: var(--desktop-error);
 }
+
+/* Explorer */
+.sidebar-view.explorer-view { height: 100%; }
+
+.explorer-heading {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--space-1-5) 0 var(--space-3);
+}
+
+.explorer-icon-button {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--desktop-text-muted);
+  font-size: 14px;
+  letter-spacing: 0;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.explorer-icon-button:hover:not(:disabled),
+.explorer-icon-button[aria-expanded="true"] {
+  background: var(--desktop-hover-strong);
+  color: var(--desktop-text);
+}
+
+.explorer-icon-button:disabled { cursor: wait; opacity: 0.5; }
+
+.explorer-icon-button:focus-visible,
+.workspace-toggle:focus-visible {
+  outline: var(--focus-width) solid var(--desktop-focus);
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+.explorer-empty { justify-content: flex-start; gap: var(--space-3); }
+.explorer-empty .open-folder-button { margin: 0; padding-inline: var(--space-4); }
+
+.workspace-row {
+  display: flex;
+  min-height: 28px;
+  flex: 0 0 auto;
+  align-items: center;
+  padding-right: var(--space-1);
+  border-bottom: var(--border-solid);
+  background: var(--desktop-surface-subtle);
+}
+
+.workspace-toggle {
+  display: flex;
+  min-width: 0;
+  height: 28px;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-0-5);
+  padding: 0 var(--space-0-5) 0 var(--space-1);
+  border: 0;
+  background: transparent;
+  color: var(--desktop-text);
+  cursor: pointer;
+}
+
+.workspace-toggle svg { flex: 0 0 auto; }
+
+/* The name takes the spare width and truncates before the icons can overlap it. */
+.workspace-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-meta);
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.workspace-toolbar { display: flex; flex: 0 0 auto; }
+
+.workspace-tree { padding-top: var(--space-0-5); }
+.workspace-tree .tree-row { height: 24px; gap: var(--space-1); font-size: var(--text-navigation); }
+.workspace-tree .tree-icon { display: grid; width: 16px; flex: 0 0 16px; place-items: center; }
+.workspace-tree .tree-message { margin-left: 0; }
+.workspace-tree .root-empty { margin: var(--space-3) var(--space-2); }
+
+/* Selection is the strong highlight; the file open in the editor is only tinted. */
+.workspace-tree .file-row.active:not(.selected) { box-shadow: none; }
+.workspace-tree .tree-row:focus-visible { outline: var(--focus-width) solid var(--desktop-focus); outline-offset: calc(var(--focus-width) * -1); }
+/* Marks the row the open menu will act on. */
+.workspace-tree .tree-row.menu-target { background: var(--desktop-hover-strong); color: var(--desktop-text); outline: 1px solid var(--desktop-accent); outline-offset: -1px; }
+
+.context-menu {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  min-width: 168px;
+  max-height: calc(100vh - 12px);
+  flex-direction: column;
+  overflow-y: auto;
+  padding: var(--space-1);
+  border: var(--border-width) solid var(--desktop-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--desktop-surface);
+  box-shadow: var(--shadow-preview);
+}
+
+.context-menu button {
+  padding: 5px var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--desktop-text);
+  font-family: var(--font-ui);
+  font-size: var(--text-navigation);
+  text-align: left;
+  cursor: pointer;
+}
+
+.context-menu button:focus { background: var(--desktop-selected); outline: 1px solid var(--desktop-focus); outline-offset: -1px; }
+.context-menu button.danger { color: var(--desktop-error); }
+.context-menu-separator { height: 1px; margin: var(--space-1) var(--space-1-5); background: var(--desktop-border); }

@@ -19,6 +19,12 @@ const MONACO_LANGUAGES: Readonly<Record<string, string>> = {
   ".yaml": "yaml",
 };
 
+/** The extensions the editor can open; the same list the file service reads and writes. */
+export function isEditorTextFile(fileName: string): boolean {
+  const dotIndex = fileName.lastIndexOf(".");
+  return dotIndex >= 0 && Object.hasOwn(MONACO_LANGUAGES, fileName.slice(dotIndex).toLowerCase());
+}
+
 export function monacoLanguageForFile(fileName: string): string {
   const dotIndex = fileName.lastIndexOf(".");
   const extension = dotIndex >= 0 ? fileName.slice(dotIndex).toLowerCase() : "";
