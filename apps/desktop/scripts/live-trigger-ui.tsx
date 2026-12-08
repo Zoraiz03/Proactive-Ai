@@ -10,6 +10,8 @@ import ContextPreview from '../src/renderer/src/ContextPreview';
 import { DEFAULT_LOCAL_SETTINGS } from '../src/shared/settings';
 import { LIVE_OFF, type LiveState } from '../src/shared/live-observer';
 import type { ObserverRequest } from '../src/shared/observer';
+// The editor subscribes to project memory; this page has no main process behind it.
+Object.assign(window, { engine: { onMemoryStatus: () => () => {} } });
 Object.assign(window, { monaco });
 function Fixture() {
  const [draft, setDraft] = useState('x = 0'), [state, setState] = useState<LiveState>(LIVE_OFF);

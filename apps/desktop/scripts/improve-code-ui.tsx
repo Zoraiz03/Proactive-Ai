@@ -15,6 +15,8 @@ import { DEFAULT_LOCAL_SETTINGS } from '../src/shared/settings';
 import { sha256Text, validateAndBuildProposedEdit } from '../src/shared/ai-edit';
 import { createContextTrayItem, reorderContextTray, type ContextTrayItem } from '../src/shared/context-tray';
 import type { ObserverRequest } from '../src/shared/observer';
+// The editor subscribes to project memory; this page has no main process behind it.
+Object.assign(window, { engine: { onMemoryStatus: () => () => {} } });
 const fixture = (window as unknown as {fixture:{checkpoint:(before:string,after:string)=>Promise<unknown>;undo:(current:string)=>Promise<string>}}).fixture;
 const initial = 'function add(a,b) { const sum = a + b; return sum; }\n// unsaved comment preserved';
 function Fixture() {

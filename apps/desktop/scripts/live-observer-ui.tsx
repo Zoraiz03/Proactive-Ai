@@ -20,6 +20,8 @@ import { LIVE_OFF, type LiveState } from '../src/shared/live-observer';
 import { AUTOMATIC_RUN_OFF, type AutomaticRunState } from '../src/shared/automatic-run';
 import { CODE_OBSERVER_MODES, type ObserverMode } from '../src/shared/observer';
 import { createContextTrayItem, type ContextTrayItem } from '../src/shared/context-tray';
+// The editor subscribes to project memory; this page has no main process behind it.
+Object.assign(window, { engine: { onMemoryStatus: () => () => {} } });
 const counters = { configure: 0, review: 0, apply: 0, dismiss: 0, edits: 0, searchOpen: '' };
 const searchListeners = new Set<(batch: import('../src/shared/search').WorkspaceSearchBatch) => void>();
 Object.assign(window, { counters, monaco, workspaceSearch: {
