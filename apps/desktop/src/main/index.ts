@@ -5,6 +5,7 @@ import { registerMemoryIpc } from './observer-engine/ipc';
 import { registerWorkspaceIpc } from "./workspace-ipc";
 import { registerTerminalIpc } from "./terminal-ipc";
 import { registerRunIpc } from "./run-ipc";
+import { jdtlsHome, registerJavaIpc } from "./java/java-ipc";
 import { registerAuthIpc } from "./auth-ipc";
 import { registerObserverIpc } from "./observer-ipc";
 import { registerSettingsIpc } from "./settings-ipc";
@@ -23,6 +24,7 @@ let mainWindow: BrowserWindow | null = null;
 let liveObserverIpc: ReturnType<typeof registerLiveObserverIpc> | null = null;
 let automaticRunIpc: ReturnType<typeof registerAutomaticRunIpc> | null = null;
 let memoryIpc: ReturnType<typeof registerMemoryIpc> | null = null;
+let javaIpc: ReturnType<typeof registerJavaIpc> | null = null;
 
 function createMainWindow(): BrowserWindow {
   const webPreferences: WebPreferences = {
@@ -44,8 +46,9 @@ function createMainWindow(): BrowserWindow {
   });
 
   mainWindow = window;
-  window.webContents.on("did-start-loading", () => { automaticRunIpc?.reset(); liveObserverIpc?.reset(); void memoryIpc?.clearWorkspace(); });
-  window.webContents.once("destroyed", () => { automaticRunIpc?.clearWorkspace(); liveObserverIpc?.clearWorkspace(); void memoryIpc?.clearWorkspace(); });
+  window.webContents.on("did-start-loading", () => { automaticRunIpc?.reset(); liveObserverIpc?.reset(); javaIpc?.clearWorkspace(); void memoryIpc?.clearWorkspace(); });
+  // Java goes first: it must not be skipped if a later step throws while the window is being torn down.
+  window.webContents.once("destroyed", () => { javaIpc?.windowClosed(); automaticRunIpc?.clearWorkspace(); liveObserverIpc?.clearWorkspace(); void memoryIpc?.clearWorkspace(); });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event, url) => {
     if (url !== window.webContents.getURL()) event.preventDefault();
@@ -95,6 +98,7 @@ app.whenReady().then(() => {
     if (state.status !== "signed_out" && state.status !== "configuration_error") return;
     terminalIpc?.controller.clearWorkspace();
     runIpc?.controller.clearWorkspace();
+    javaIpc?.clearWorkspace();
     automaticRunIpc?.clearWorkspace();
     liveObserverIpc?.clearWorkspace();
     void memoryIpc?.clearWorkspace();
@@ -139,6 +143,10 @@ app.whenReady().then(() => {
   const webContextIpc = registerWebContextIpc(getAuthenticatedWindow, app.getPath("userData"));
   terminalIpc = registerTerminalIpc(getAuthenticatedWindow);
   runIpc = registerRunIpc(getAuthenticatedWindow, automaticRunIpc.controller);
+  javaIpc = registerJavaIpc(getAuthenticatedWindow, {
+    userData: app.getPath("userData"),
+    jdtlsHome: jdtlsHome(app.isPackaged, process.resourcesPath, __dirname, process.env),
+  });
   workspaceIpc = registerWorkspaceIpc(getAuthenticatedWindow, {
     onWorkspaceOpened: (rootPath, webContentsId) => {
       void memoryIpc?.setWorkspace(rootPath, webContentsId);
@@ -146,6 +154,7 @@ app.whenReady().then(() => {
       liveObserverIpc?.setWorkspace(rootPath, webContentsId);
       terminalIpc?.controller.setWorkspace(rootPath, webContentsId);
       runIpc?.controller.setWorkspace(rootPath, webContentsId);
+      javaIpc?.setWorkspace(rootPath, webContentsId);
       gitIpc.controller.setWorkspace(rootPath, webContentsId);
       observerIpc.controller.setWorkspace(rootPath, webContentsId);
       checkpointIpc.controller.setWorkspace(rootPath, webContentsId);
@@ -159,6 +168,7 @@ app.whenReady().then(() => {
       liveObserverIpc?.clearWorkspace();
       terminalIpc?.controller.clearWorkspace(webContentsId);
       runIpc?.controller.clearWorkspace(webContentsId);
+      javaIpc?.clearWorkspace();
       gitIpc.controller.clearWorkspace(webContentsId);
       observerIpc.controller.clearWorkspace(webContentsId);
       checkpointIpc.controller.clearWorkspace(webContentsId);
@@ -167,7 +177,7 @@ app.whenReady().then(() => {
       webContextIpc.controller.clearWorkspace(webContentsId);
     },
     onFileSaved: async (path, root) => { await memoryIpc?.fileSaved(path, root); },
-    onMemoryFilesChanged: (paths, root) => { void memoryIpc?.filesChanged(paths, root); },
+    onMemoryFilesChanged: (paths, root) => { void memoryIpc?.filesChanged(paths, root); javaIpc?.filesChanged(paths, root); },
     onWorkspaceChanged: () => { observerIpc.controller.invalidate(); automaticRunIpc?.controller.invalidateFiles(); },
   }, app.getPath("userData"));
   app.once('will-quit', event => {
@@ -187,6 +197,7 @@ app.whenReady().then(() => {
     void webContextIpc.cleanup();
     authIpc.cleanup();
     runIpc?.cleanup();
+    javaIpc?.cleanup();
     terminalIpc?.cleanup();
     void workspaceIpc?.cleanup();
   });

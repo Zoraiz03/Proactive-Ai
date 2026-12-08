@@ -14,6 +14,7 @@ import type { MultiFileBridge } from "../../shared/multi-file-change";
 import type { VerificationTaskBridge } from "../../shared/verification-task";
 import type { InsightsBridge } from "../../shared/proactive-insights";
 import type { WebContextBridge } from "../../shared/web-context-bridge";
+import type { JavaBridge } from "../../shared/java";
 
 declare global {
   interface Window {
@@ -33,6 +34,7 @@ declare global {
     observerInsights: InsightsBridge;
     workspaceSearch: WorkspaceSearchBridge;
     webContext: WebContextBridge;
+    java: JavaBridge;
   }
 }
 

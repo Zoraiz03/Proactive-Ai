@@ -56,6 +56,8 @@ import {
 import {
   RUNNER_CHANNELS,
   type RunCompleteEvent,
+  type RunInputRequest,
+  type RunResizeRequest,
   type RunOutputEvent,
   type RunnerBridge,
   type RunStartRequest,
@@ -97,6 +99,7 @@ import { VERIFICATION_TASK_CHANNELS, type VerificationTaskBridge, type Verificat
 import { INSIGHTS_CHANNELS, type EvaluationSessionRequest, type InsightMutation, type InsightsBridge, type InsightsExportRequest, type InsightsQuery } from "../shared/proactive-insights";
 import { WEB_CONTEXT_CHANNELS, type IncomingWebContext, type WebContextBridge, type WebContextBridgeStatus } from "../shared/web-context-bridge";
 import type { ContextTrayItem } from "../shared/context-tray";
+import { JAVA_CHANNELS, type JavaBridge, type JavaDiagnosticsEvent, type JavaDocumentRequest, type JavaPositionRequest, type JavaStatus } from "../shared/java";
 
 const workspaceBridge: WorkspaceBridge = Object.freeze({
   openFolder: () => ipcRenderer.invoke(WORKSPACE_CHANNELS.openFolder),
@@ -168,6 +171,8 @@ contextBridge.exposeInMainWorld("terminal", terminalBridge);
 const runnerBridge: RunnerBridge = Object.freeze({
   start: (request: RunStartRequest) => ipcRenderer.invoke(RUNNER_CHANNELS.start, request),
   stop: (request: RunStopRequest) => ipcRenderer.invoke(RUNNER_CHANNELS.stop, request),
+  input: (request: RunInputRequest) => ipcRenderer.invoke(RUNNER_CHANNELS.input, request),
+  resize: (request: RunResizeRequest) => ipcRenderer.invoke(RUNNER_CHANNELS.resize, request),
   onOutput: (listener: (event: RunOutputEvent) => void) => {
     const wrapped = (_event: Electron.IpcRendererEvent, data: RunOutputEvent) => listener(data);
     ipcRenderer.on(RUNNER_CHANNELS.output, wrapped);
@@ -295,3 +300,25 @@ const webContextBridge: WebContextBridge = Object.freeze({
   },
 });
 contextBridge.exposeInMainWorld("webContext", webContextBridge);
+
+const javaBridge: JavaBridge = Object.freeze({
+  sync: (request: JavaDocumentRequest) => ipcRenderer.invoke(JAVA_CHANNELS.sync, request),
+  save: (request: JavaDocumentRequest) => ipcRenderer.invoke(JAVA_CHANNELS.save, request),
+  close: (relativePath: string) => ipcRenderer.invoke(JAVA_CHANNELS.close, relativePath),
+  restart: () => ipcRenderer.invoke(JAVA_CHANNELS.restart),
+  completion: (request: JavaPositionRequest) => ipcRenderer.invoke(JAVA_CHANNELS.completion, request),
+  resolveCompletion: (raw: unknown) => ipcRenderer.invoke(JAVA_CHANNELS.resolveCompletion, raw),
+  hover: (request: JavaPositionRequest) => ipcRenderer.invoke(JAVA_CHANNELS.hover, request),
+  definition: (request: JavaPositionRequest) => ipcRenderer.invoke(JAVA_CHANNELS.definition, request),
+  onStatus: (listener: (status: JavaStatus) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, status: JavaStatus) => listener(status);
+    ipcRenderer.on(JAVA_CHANNELS.status, wrapped);
+    return () => ipcRenderer.removeListener(JAVA_CHANNELS.status, wrapped);
+  },
+  onDiagnostics: (listener: (event: JavaDiagnosticsEvent) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, event: JavaDiagnosticsEvent) => listener(event);
+    ipcRenderer.on(JAVA_CHANNELS.diagnostics, wrapped);
+    return () => ipcRenderer.removeListener(JAVA_CHANNELS.diagnostics, wrapped);
+  },
+});
+contextBridge.exposeInMainWorld("java", javaBridge);

@@ -6940,3 +6940,15 @@ body,
 .generated-tests-code code { color: inherit; background: transparent; font: inherit; white-space: inherit; }
 .generated-tests-explanation { margin-bottom: var(--space-2); }
 .generated-tests-reason { display: block; margin-bottom: var(--space-1); color: var(--desktop-text-muted); }
+
+.java-status {
+  flex: 0 0 auto;
+  color: var(--desktop-text-muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.java-status.error,
+.java-status.unsupported {
+  color: var(--desktop-error);
+}

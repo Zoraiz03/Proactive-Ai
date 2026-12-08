@@ -60,6 +60,11 @@ npm --prefix apps/desktop install
 npm --prefix apps/desktop run dev
 ```
 
+## Java
+
+Run `npm run fetch:jdtls` once to enable Java code intelligence (needs JDK 25 or newer).
+See [Java support](../../docs/JAVA_SUPPORT.md) for the source layout, limits and tests.
+
 ## Checks
 
 ```bash

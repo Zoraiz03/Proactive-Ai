@@ -1,4 +1,5 @@
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from "electron";
+import { spawn } from "node-pty";
 import { RUNNER_CHANNELS, type RunStartRequest, type RunStopRequest } from "../shared/runner";
 import { RunSessionController } from "./run-session";
 import type { AutomaticRunController } from "./automatic-run";
@@ -23,7 +24,17 @@ export function registerRunIpc(getMainWindow: () => BrowserWindow | null, automa
     completedEvidence: (_id, event, stderr) => automaticRun?.runCompleted(event, stderr),
     output: (id, event) => send(RUNNER_CHANNELS.output, id, event),
     complete: (id, event) => send(RUNNER_CHANNELS.complete, id, event),
+  }, {
+    spawnProgram: ({ command, args, cwd, env }) => spawn(command, args, { name: "xterm-256color", cols: 100, rows: 24, cwd, env }),
   });
+
+  for (const [channel, action] of [
+    [RUNNER_CHANNELS.input, (id: number, request: unknown) => controller.input(id, request)],
+    [RUNNER_CHANNELS.resize, (id: number, request: unknown) => controller.resize(id, request)],
+  ] as const) {
+    ipcMain.handle(channel, (event, request: unknown) =>
+      isTrustedSender(event, getMainWindow) ? action(event.sender.id, request) : { ok: false, error: "Run request was rejected." });
+  }
 
   ipcMain.handle(RUNNER_CHANNELS.start, (event, request: RunStartRequest) =>
     isTrustedSender(event, getMainWindow)
@@ -42,6 +53,8 @@ export function registerRunIpc(getMainWindow: () => BrowserWindow | null, automa
       controller.dispose();
       ipcMain.removeHandler(RUNNER_CHANNELS.start);
       ipcMain.removeHandler(RUNNER_CHANNELS.stop);
+      ipcMain.removeHandler(RUNNER_CHANNELS.input);
+      ipcMain.removeHandler(RUNNER_CHANNELS.resize);
     },
   };
 }

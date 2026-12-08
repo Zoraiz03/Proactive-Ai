@@ -138,6 +138,9 @@ import DocumentationUpdateWorkspace, { type DocumentationUpdateView } from "./Do
 import ModalFocusManager from "./ModalFocusManager";
 import { validateDocumentationEdit, type DocumentationUpdateContext } from "../../shared/documentation-update";
 import { editorThemeForResolvedTheme } from "./theme-color";
+import { isJavaPath, useJavaSupport } from "./java-support";
+import { stripAnsi } from "../../shared/ansi";
+import type { JavaStatus } from "../../shared/java";
 
 const PANE_LIMITS = {
   sidebar: { min: 180, max: 320, initial: 230 },
@@ -233,7 +236,7 @@ function currentMarkdownSection(content: string, cursorLine: number): { content:
 
 function runSupport(fileName: string): "supported" | "typescript" | "unsupported" {
   const extension = fileName.slice(fileName.lastIndexOf(".")).toLowerCase();
-  if ([".py", ".js", ".mjs"].includes(extension)) return "supported";
+  if ([".py", ".js", ".mjs", ".java"].includes(extension)) return "supported";
   return extension === ".ts" ? "typescript" : "unsupported";
 }
 
@@ -294,6 +297,7 @@ interface EditorWorkspaceProps {
   onMarkdownViewModeChange: (mode: MarkdownViewMode) => void;
   editorSettings: LocalSettings["editor"];
   editorTheme: string;
+  java?: { status: JavaStatus; notices: Record<string, string>; restart: () => void };
 }
 
 export function EditorWorkspace({
@@ -318,6 +322,7 @@ export function EditorWorkspace({
   onMarkdownViewModeChange,
   editorSettings,
   editorTheme,
+  java,
 }: EditorWorkspaceProps) {
   const memoryWorkspaceRef = useRef(memoryWorkspaceId);
   memoryWorkspaceRef.current = memoryWorkspaceId;
@@ -379,7 +384,14 @@ export function EditorWorkspace({
     () => markdownActive && activeTab ? extractMarkdownHeadings(activeTab.draft) : [],
     [activeTab, markdownActive]
   );
-  const runDisabled = !activeTab || support !== "supported" || activeTab.availability !== "available" || Boolean(activeTab.externalConflict);
+  const javaActive = Boolean(activeTab && isJavaPath(activeTab.file.name));
+  const javaStatus = javaActive ? java?.status : undefined;
+  const javaProblem = javaActive && activeTab
+    ? java?.notices[activeTab.file.relativePath] ?? (javaStatus?.state === "error" || javaStatus?.state === "unsupported" ? javaStatus.message : null)
+    : null;
+  // Java compiles the saved files together, so any unsaved Java tab affects what Run would build.
+  const saveBeforeRun = activeTab && (javaActive ? tabs.some((tab) => isJavaPath(tab.file.name) && isDirty(tab)) : isDirty(activeTab));
+  const runDisabled = !activeTab || support !== "supported" || activeTab.availability !== "available" || Boolean(activeTab.externalConflict) || javaStatus?.state === "unsupported";
   const runHint = support === "typescript"
     ? "TypeScript runner not configured"
     : support === "unsupported" && activeTab
@@ -478,6 +490,11 @@ export function EditorWorkspace({
               </div>
             </details>
             {!markdownActive && runHint && <span className="run-hint">{runHint}</span>}
+            {javaStatus && javaStatus.state !== "idle" && (
+              <span className={`java-status ${javaStatus.state}`} role="status" title={[javaStatus.message, javaStatus.projectJdk && `Project: ${javaStatus.projectJdk}`, javaStatus.serverJdk && `Language server: ${javaStatus.serverJdk}`].filter(Boolean).join("\n")}>
+                {javaStatus.state === "error" ? "Java: error" : javaStatus.state === "unsupported" ? "Java: not supported" : javaStatus.message}
+              </span>
+            )}
             {activeTab.saveStatus && (
               <span className={`save-status ${activeTab.saveStatus.kind}`} role="status">
                 {activeTab.saveStatus.message}
@@ -491,7 +508,7 @@ export function EditorWorkspace({
                 disabled={!running && runDisabled}
                 title={running ? "Stop running file" : "Run current file (Ctrl+R / Cmd+R)"}
               >
-                {running ? "■ Stop" : isDirty(activeTab) && support === "supported" ? "▶ Save & Run" : "▶ Run"}
+                {running ? "■ Stop" : saveBeforeRun && support === "supported" ? "▶ Save & Run" : "▶ Run"}
               </button>
             )}
             <button
@@ -504,7 +521,7 @@ export function EditorWorkspace({
                 activeTab.availability === "unavailable" ||
                 Boolean(activeTab.externalConflict)
               }
-              title="Save (Ctrl+S / Cmd+S)"
+              title={isDirty(activeTab) ? "Save (Ctrl+S / Cmd+S)" : "No unsaved changes"}
             >
               {activeTab.saving ? "Saving…" : "Save"}
             </button>
@@ -528,6 +545,12 @@ export function EditorWorkspace({
           ) : activeTab.externalNotice ? (
             <div className="external-file-banner notice" role="status">{activeTab.externalNotice}</div>
           ) : null}
+          {javaProblem && (
+            <div className="external-file-banner notice java-banner" role="status">
+              <span>{javaProblem}</span>
+              {javaStatus?.state === "error" && <button type="button" onClick={java?.restart}>Restart Java</button>}
+            </div>
+          )}
           <div className={markdownActive ? `markdown-workspace ${markdownViewMode}` : "monaco-host"}>
             {markdownActive && (
               <nav className="markdown-outline" aria-label="Document outline">
@@ -615,6 +638,9 @@ export function EditorWorkspace({
               saveViewState
               options={{
                 ...monacoOptionsFromSettings(editorSettings),
+                // Word guesses would bury the language server's completions.
+                // "matchingDocuments" is Monaco's default; it is restated so it returns after a Java tab.
+                wordBasedSuggestions: javaActive ? "off" : "matchingDocuments",
                 automaticLayout: true,
                 lineNumbers: "on",
                 padding: { top: 14 },
@@ -1144,7 +1170,7 @@ export default function App({ user, onSignOut }: AppProps) {
       relativePath,
       content: contentToSave,
       expectedModifiedAtMs: tab.file.modifiedAtMs,
-    });
+    }).catch(() => ({ ok: false as const, error: "The file could not be saved." }));
 
     if (!result.ok) {
       appendOutput(`Save failed for ${tab.file.relativePath}: ${result.error}`, "error");
@@ -1552,7 +1578,11 @@ export default function App({ user, onSignOut }: AppProps) {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         if (shouldPreserveTerminalShortcut(event.target, "save")) return;
         event.preventDefault();
-        if (activePath) void saveTab(activePath);
+        const tab = tabsRef.current.find((candidate) => candidate.file.relativePath === activePath);
+        if (!tab) return;
+        if (isDirty(tab)) void saveTab(tab.file.relativePath);
+        // Answer the shortcut even when there is nothing to write.
+        else setTabs((current) => current.map((candidate) => candidate.file.relativePath === tab.file.relativePath ? { ...candidate, saveStatus: { kind: "success", message: "No unsaved changes" } } : candidate));
       }
     };
     window.addEventListener("keydown", handleSaveShortcut, { capture: true });
@@ -1571,8 +1601,10 @@ export default function App({ user, onSignOut }: AppProps) {
     const unsubscribeOutput = window.runner.onOutput((event) => {
       setRunOutput((current) => {
         if (!current || current.runId !== event.runId) return current;
-        const next = (current[event.stream] + event.data).slice(-2 * 1024 * 1024);
-        const updated = { ...current, [event.stream]: next };
+        // A program terminal merges both streams; Output keeps a plain-text copy of it.
+        const stream = event.stream === "terminal" ? "stdout" : event.stream;
+        const next = (current[stream] + (event.stream === "terminal" ? stripAnsi(event.data) : event.data)).slice(-2 * 1024 * 1024);
+        const updated = { ...current, [stream]: next, ...(event.stream === "terminal" ? { programStarted: true } : {}) };
         runOutputRef.current = updated;
         return updated;
       });
@@ -1599,7 +1631,7 @@ export default function App({ user, onSignOut }: AppProps) {
           : `Run ${event.status} in ${event.durationMs} ms${event.exitCode === null ? "" : ` (exit ${event.exitCode})`}.`,
         kind
       );
-      if (openedWorkspace && completedRun && event.status !== "stopped") {
+      if (openedWorkspace && completedRun && completedRun.language !== "java" && event.status !== "stopped") {
         const diagnostic = event.diagnostics[0];
         const relevantError = event.status === "failed"
           ? relevantObserverRunError(completedRun.stderr, diagnostic ? {
@@ -1621,7 +1653,8 @@ export default function App({ user, onSignOut }: AppProps) {
           ...(relevantError ? { runError: relevantError } : {}),
         });
       }
-      setOutputFocusToken((current) => current + 1);
+      // A Java program's result is already on screen in the Run tab; compile failures belong in Output.
+      if (!completedRun?.programStarted) setOutputFocusToken((current) => current + 1);
     });
     return () => {
       unsubscribeOutput();
@@ -1656,7 +1689,25 @@ export default function App({ user, onSignOut }: AppProps) {
       return;
     }
     if(expectedContentHash && await sha256Text(tab.draft)!==expectedContentHash) {appendOutput("Source changed after Apply. Review it before requesting verification of a new version.","error");return;}
-    if (isDirty(tab)) {
+    if (isJavaPath(tab.file.name)) {
+      const unsaved = tabsRef.current.filter((candidate) => isJavaPath(candidate.file.name) && isDirty(candidate));
+      if (unsaved.length) {
+        const names = unsaved.map((candidate) => candidate.file.relativePath).join(", ");
+        const choice = await askAboutUnsavedChanges({
+          title: "Save before running?",
+          message: `Run compiles the saved files. These unsaved Java files will be saved first: ${names}`,
+          saveLabel: "Save and Run",
+          allowDiscard: false,
+        });
+        if (choice !== "save") return;
+        for (const candidate of unsaved) {
+          if (await saveTab(candidate.file.relativePath)) continue;
+          appendOutput(`Not run: ${candidate.file.relativePath} could not be saved completely.`, "error");
+          setOutputFocusToken((current) => current + 1);
+          return;
+        }
+      }
+    } else if (isDirty(tab)) {
       const choice = await askAboutUnsavedChanges({
         title: "Save before running?",
         message: `${tab.file.name} must be saved before it can run.`,
@@ -1672,7 +1723,7 @@ export default function App({ user, onSignOut }: AppProps) {
     const nextRun: RunOutputState = {
       runId,
       relativePath: tab.file.relativePath,
-      language: tab.file.name.toLowerCase().endsWith(".py") ? "python" : "javascript",
+      language: isJavaPath(tab.file.name) ? "java" : tab.file.name.toLowerCase().endsWith(".py") ? "python" : "javascript",
       status: "running",
       stdout: "",
       stderr: "",
@@ -1717,6 +1768,14 @@ export default function App({ user, onSignOut }: AppProps) {
     await selectFile({ name, relativePath: diagnostic.relativePath, kind: "file", isSymbolicLink: false });
     setEditorLocation({ ...diagnostic, token: Date.now() });
   }, [selectFile]);
+
+  const openJavaLocation = useCallback(async (relativePath: string, line: number, column: number, endColumn: number) => {
+    const name = relativePath.split("/").at(-1) ?? relativePath;
+    await selectFile({ name, relativePath, kind: "file", isSymbolicLink: false });
+    setEditorLocation({ relativePath, line, column, endColumn, token: Date.now() });
+  }, [selectFile]);
+  const javaTabs = useMemo(() => tabs.map((tab) => ({ relativePath: tab.file.relativePath, draft: tab.draft, savedContent: tab.file.content })), [tabs]);
+  const java = useJavaSupport(javaTabs, openedWorkspace?.workspaceId ?? null, openJavaLocation);
 
   const focusSearchMatch = useCallback(async (match: WorkspaceSearchMatch) => {
     const name = match.relativePath.split("/").at(-1) ?? match.relativePath;
@@ -2960,6 +3019,7 @@ export default function App({ user, onSignOut }: AppProps) {
             }}
             editorSettings={localSettings.editor}
             editorTheme={editorTheme}
+            java={java}
           />
           )} />
         </main>

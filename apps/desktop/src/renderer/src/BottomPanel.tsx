@@ -4,6 +4,7 @@ import "@xterm/xterm/css/xterm.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RunDiagnostic, RunLanguage, RunStatus } from "../../shared/runner";
 import { themeColor } from "./theme";
+import JavaRunTerminal from "./JavaRunTerminal";
 
 export interface IdeOutputMessage {
   id: number;
@@ -25,6 +26,8 @@ export interface RunOutputState {
   exitCode: number | null;
   durationMs: number | null;
   diagnostics: RunDiagnostic[];
+  /** An interactive program started (it did not stop at compilation). */
+  programStarted?: boolean;
 }
 
 interface BottomPanelProps {
@@ -67,7 +70,7 @@ export default function BottomPanel({
   onAddTaskFailure,
   hasTaskFailure,
 }: BottomPanelProps) {
-  const [activeView, setActiveView] = useState<"terminal" | "output">("terminal");
+  const [activeView, setActiveView] = useState<"terminal" | "output" | "run">("terminal");
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [terminalError, setTerminalError] = useState<string | null>(null);
@@ -193,6 +196,10 @@ export default function BottomPanel({
     if (outputFocusToken > 0) setActiveView("output");
   }, [outputFocusToken]);
 
+  useEffect(() => window.runner?.onOutput((event) => {
+    if (event.stream === "terminal" && event.data === "") setActiveView("run");
+  }), []);
+
   const createTerminal = async (): Promise<string | null> => {
     if (!workspaceOpen || creatingRef.current) return null;
     if (sessionIdRef.current) return sessionIdRef.current;
@@ -286,6 +293,16 @@ export default function BottomPanel({
         >
           Output
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeView === "run"}
+          className={activeView === "run" ? "active" : ""}
+          onClick={() => setActiveView("run")}
+          title="Input and output of a running Java program"
+        >
+          Run
+        </button>
         <div className="bottom-actions">
           {sessionId ? (
             <><button type="button" onClick={addSelectedTerminal}>Add Selected Terminal to Context</button><button type="button" onClick={() => void closeTerminal()} title="Close terminal">Close Terminal</button></>
@@ -313,6 +330,8 @@ export default function BottomPanel({
         )}
         {terminalError && <div className="terminal-error" role="alert">{terminalError}</div>}
       </div>
+
+      <JavaRunTerminal visible={activeView === "run"} />
 
       <div
         ref={outputHostRef}

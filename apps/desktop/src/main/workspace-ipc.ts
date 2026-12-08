@@ -375,7 +375,10 @@ export function registerWorkspaceIpc(
           typeof request.relativePath === "string"
         ) {
           watcher.suppress([request.relativePath]);
-          await lifecycle.onFileSaved?.(request.relativePath, rootPath);
+          // The file is already on disk: follow-up indexing must neither delay the reply nor turn it into a failed save.
+          void lifecycle.onFileSaved?.(request.relativePath, rootPath)?.catch((error: unknown) => {
+            console.error("[desktop] post-save indexing failed:", error instanceof Error ? error.message : "unknown error");
+          });
           lifecycle.onWorkspaceChanged?.();
         }
         return {
