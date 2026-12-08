@@ -1,9 +1,11 @@
+import { monacoThemeName } from "./themes/index.ts";
+
 const MODERN_RGB = /^rgb\(\s*(\d+)\s+(\d+)\s+(\d+)(?:\s*\/\s*([\d.]+)(%?))?\s*\)$/i;
 
 const hexByte = (value: number) => Math.round(value).toString(16).padStart(2, "0");
 
-export function editorThemeForResolvedTheme(theme: "light" | "dark"): string {
-  return theme === "dark" ? "proactive-dark" : "proactive-cream";
+export function editorThemeForResolvedTheme(theme: string): string {
+  return monacoThemeName(theme);
 }
 
 export function monacoThemeColor(value: string): string {

@@ -17,6 +17,6 @@ test("preserves already compatible theme colors", () => {
 test("selects a matching Monaco theme for the resolved application theme", () => {
   const selectEditorTheme = (themeColors as Record<string, unknown>).editorThemeForResolvedTheme;
   assert.equal(typeof selectEditorTheme, "function", "Editor theme resolver must be available");
-  assert.equal((selectEditorTheme as (theme: "light" | "dark") => string)("light"), "proactive-cream");
+  assert.equal((selectEditorTheme as (theme: "light" | "dark") => string)("light"), "proactive-light");
   assert.equal((selectEditorTheme as (theme: "light" | "dark") => string)("dark"), "proactive-dark");
 });

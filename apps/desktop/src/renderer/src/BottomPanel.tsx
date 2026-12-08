@@ -4,6 +4,7 @@ import "@xterm/xterm/css/xterm.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RunDiagnostic, RunLanguage, RunStatus } from "../../shared/runner";
 import { themeColor } from "./theme";
+import { followTerminalTheme, terminalTheme } from "./terminal-theme";
 import JavaRunTerminal from "./JavaRunTerminal";
 
 export interface IdeOutputMessage {
@@ -113,25 +114,12 @@ export default function BottomPanel({
       lineHeight: 1.2,
       macOptionIsMeta: true,
       scrollback: 5_000,
-      theme: {
-        background: themeColor("--desktop-terminal"),
-        foreground: themeColor("--desktop-terminal-text"),
-        cursor: themeColor("--coffee-accent"),
-        selectionBackground: themeColor("--ink-50"),
-        black: themeColor("--coffee-deep"),
-        brightBlack: themeColor("--tan"),
-        red: themeColor("--window-close"),
-        green: themeColor("--window-success"),
-        yellow: themeColor("--window-warn"),
-        blue: themeColor("--coffee-eyebrow"),
-        magenta: themeColor("--coffee-accent"),
-        cyan: themeColor("--coffee-star"),
-        white: themeColor("--cream"),
-      },
+      theme: terminalTheme(),
     });
     const fitAddon = new FitAddon();
     terminal.loadAddon(fitAddon);
     terminal.open(host);
+    const stopFollowingTheme = followTerminalTheme(terminal);
     terminalRef.current = terminal;
     fitAddonRef.current = fitAddon;
 
@@ -164,6 +152,7 @@ export default function BottomPanel({
     return () => {
       const activeSessionId = sessionIdRef.current;
       if (activeSessionId) void window.terminal.close({ sessionId: activeSessionId });
+      stopFollowingTheme();
       resizeObserver.disconnect();
       inputSubscription.dispose();
       unsubscribeData();

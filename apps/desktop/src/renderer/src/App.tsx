@@ -138,6 +138,7 @@ import DocumentationUpdateWorkspace, { type DocumentationUpdateView } from "./Do
 import ModalFocusManager from "./ModalFocusManager";
 import { validateDocumentationEdit, type DocumentationUpdateContext } from "../../shared/documentation-update";
 import { editorThemeForResolvedTheme } from "./theme-color";
+import { resolveTheme, type ThemeId } from "./themes";
 import { isJavaPath, useJavaSupport } from "./java-support";
 import { stripAnsi } from "../../shared/ansi";
 import type { JavaStatus } from "../../shared/java";
@@ -748,7 +749,7 @@ export default function App({ user, onSignOut }: AppProps) {
   const [observerFocusToken, setObserverFocusToken] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [localSettings, setLocalSettings] = useState<LocalSettings>({ ...DEFAULT_LOCAL_SETTINGS, editor: { ...DEFAULT_LOCAL_SETTINGS.editor }, aiContextExclusions: [] });
-  const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">(() => window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const [resolvedTheme, setResolvedTheme] = useState<ThemeId>(() => resolveTheme("system", window.matchMedia("(prefers-color-scheme: dark)").matches));
   const editorTheme = editorThemeForResolvedTheme(resolvedTheme);
   const [syncedSettings, setSyncedSettings] = useState<SyncedSettings>({ ...DEFAULT_SYNCED_SETTINGS });
   const [providerStatuses, setProviderStatuses] = useState<ProviderStatus[]>([]);
@@ -810,7 +811,7 @@ export default function App({ user, onSignOut }: AppProps) {
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const apply = () => {
-      const resolved = localSettings.theme === "system" ? (media.matches ? "dark" : "light") : localSettings.theme;
+      const resolved = resolveTheme(localSettings.theme, media.matches);
       document.documentElement.dataset.theme = resolved;
       setResolvedTheme(resolved);
     };

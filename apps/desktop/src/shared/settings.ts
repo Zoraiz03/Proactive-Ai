@@ -3,6 +3,7 @@ import type { ObserverMode, ObserverProvider } from "./observer";
 import type { ProactiveObserverMode } from "./proactive-observer.ts";
 import type { AssistPreset } from "./proactive-insights.ts";
 import type { DocumentationConfidence, RelationshipDecision } from "./documentation-impact.ts";
+import { isThemeId, type ThemeId } from "../renderer/src/themes/index.ts";
 
 const CODE_SETTING_MODES = ["explain", "fix_error", "improve_code", "continue_code", "generate_tests"] as const;
 const SETTING_PROVIDERS = ["gemini", "openai", "deepseek", "anthropic", "groq", "demo"] as const;
@@ -23,7 +24,7 @@ export const SETTINGS_CHANNELS = {
   saveWorkspaceTabs: "settings:save-workspace-tabs",
 } as const;
 
-export type ThemePreference = "system" | "light" | "dark";
+export type ThemePreference = "system" | ThemeId;
 export type StartupBehavior = "welcome" | "reopen_last";
 export type AutoSaveMode = "off" | "after_delay";
 
@@ -213,8 +214,8 @@ export function normalizeLocalSettings(value: unknown): LocalSettings {
   const detectorMaximum = plainObject(source.proactiveDetectorMaximumPerHour) ? source.proactiveDetectorMaximumPerHour : {};
   return {
     version: SETTINGS_VERSION,
-    theme: ["system", "light", "dark"].includes(String(source.theme))
-      ? source.theme as ThemePreference : DEFAULT_LOCAL_SETTINGS.theme,
+    theme: source.theme === "system" || isThemeId(source.theme)
+      ? source.theme : DEFAULT_LOCAL_SETTINGS.theme,
     startupBehavior: ["welcome", "reopen_last"].includes(String(source.startupBehavior))
       ? source.startupBehavior as StartupBehavior : DEFAULT_LOCAL_SETTINGS.startupBehavior,
     confirmBeforeDelete: bool(source.confirmBeforeDelete, DEFAULT_LOCAL_SETTINGS.confirmBeforeDelete),

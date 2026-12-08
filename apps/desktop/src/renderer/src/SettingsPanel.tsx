@@ -1,3 +1,4 @@
+import { THEMES } from "./themes";
 import { useEffect, useMemo, useState } from "react";
 import { OBSERVER_MODE_LABELS, OBSERVER_PROVIDER_LABELS, OBSERVER_PROVIDERS, type ObserverProvider } from "../../shared/observer";
 import {
@@ -148,7 +149,7 @@ export default function SettingsPanel(props: Props) {
           <section className="settings-content-card">
           {active === "General" && <>
             <h3>General</h3>
-            <label className="setting-row"><span>Theme</span><select value={local.theme} onChange={(e) => setLocal({ ...local, theme: e.target.value as LocalSettings["theme"] })}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+            <label className="setting-row"><span>Theme</span><select value={local.theme} onChange={(e) => setLocal({ ...local, theme: e.target.value as LocalSettings["theme"] })}><option value="system">System</option>{THEMES.map((theme) => <option key={theme.id} value={theme.id}>{theme.label}</option>)}</select></label>
             <label className="setting-row"><span>Startup behavior</span><select value={local.startupBehavior} onChange={(e) => setLocal({ ...local, startupBehavior: e.target.value as LocalSettings["startupBehavior"] })}><option value="welcome">Show Welcome screen</option><option value="reopen_last">Reopen last project</option></select></label>
             <Toggle label="Confirm before deleting files" checked={local.confirmBeforeDelete} onChange={(value) => setLocal({ ...local, confirmBeforeDelete: value })} />
             <Toggle label="Restore open tabs when reopening a project" checked={local.restoreOpenTabs} onChange={(value) => setLocal({ ...local, restoreOpenTabs: value })} />

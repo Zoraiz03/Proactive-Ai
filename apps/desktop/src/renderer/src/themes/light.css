@@ -1,0 +1,64 @@
+:root[data-theme="light"],
+[data-theme-scope="light"] {
+  color-scheme: light;
+
+  --desktop-background: var(--cream);
+  --desktop-surface: var(--card);
+  --desktop-surface-subtle: var(--cream-deep);
+  --desktop-canvas: var(--canvas-white);
+  --desktop-input: var(--brand-input);
+  --desktop-border: var(--sand);
+  --desktop-border-strong: var(--tan);
+  --desktop-text: var(--ink);
+  --desktop-text-muted: var(--ink-soft);
+  --desktop-text-subtle: var(--tan);
+  --desktop-accent: var(--bronze-deep);
+  --desktop-accent-hover: var(--bronze);
+  --desktop-accent-text: var(--cream);
+  --desktop-focus: var(--bronze);
+  --desktop-hover: var(--cream);
+  --desktop-hover-strong: var(--sand);
+  --desktop-selected: var(--cream-deep);
+  --desktop-success: var(--window-success);
+  --desktop-warning: var(--bronze);
+  --desktop-error: var(--ember);
+  --desktop-error-border: var(--ember-30);
+  --desktop-error-surface: var(--ember-5);
+  --desktop-overlay: var(--ink-25);
+  --desktop-terminal: var(--ink);
+  --desktop-terminal-text: var(--cream);
+
+  /* Editor */
+  --desktop-accent-ink: var(--bronze-deep);
+  --desktop-syntax-comment: var(--ink-soft);
+  --desktop-syntax-keyword: var(--ember);
+  --desktop-syntax-string: var(--bronze);
+  --desktop-syntax-number: var(--bronze-deep);
+  --desktop-syntax-type: var(--bronze-deep);
+  --desktop-syntax-function: var(--bronze);
+  --desktop-syntax-property: var(--ink);
+  --desktop-line-number: var(--ink-soft);
+  --desktop-line-highlight: var(--cream);
+  --desktop-selection: var(--bronze-15);
+  --desktop-find: var(--bronze-40);
+  --desktop-find-other: var(--bronze-15);
+  --desktop-diff-add: var(--bronze-15);
+  --desktop-diff-remove: var(--ember-10);
+  --desktop-diff-add-line: var(--bronze-15);
+  --desktop-diff-remove-line: var(--ember-5);
+  --desktop-scrollbar: var(--ink-15);
+  --desktop-scrollbar-hover: var(--bronze-40);
+  --desktop-scrollbar-active: var(--bronze);
+  --desktop-shadow-color: var(--ink-10);
+
+  /* Terminal */
+  --desktop-ansi-black: var(--coffee-deep);
+  --desktop-ansi-bright-black: var(--tan);
+  --desktop-ansi-red: var(--window-close);
+  --desktop-ansi-green: var(--window-success);
+  --desktop-ansi-yellow: var(--window-warn);
+  --desktop-ansi-blue: var(--coffee-eyebrow);
+  --desktop-ansi-magenta: var(--coffee-accent);
+  --desktop-ansi-cyan: var(--coffee-star);
+  --desktop-ansi-white: var(--cream);
+}

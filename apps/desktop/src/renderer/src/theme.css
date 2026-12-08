@@ -15,8 +15,6 @@
 }
 
 :root {
-  color-scheme: light;
-
   /* Source-exact website palette. */
   --cream: #faf7f0;
   --cream-deep: #f3ecdf;
@@ -55,33 +53,6 @@
   --ink-15: rgb(43 33 24 / 15%);
   --ink-25: rgb(43 33 24 / 25%);
   --ink-50: rgb(43 33 24 / 50%);
-
-  /* Semantic desktop colors. */
-  --desktop-background: var(--cream);
-  --desktop-surface: var(--card);
-  --desktop-surface-subtle: var(--cream-deep);
-  --desktop-canvas: var(--canvas-white);
-  --desktop-input: var(--brand-input);
-  --desktop-border: var(--sand);
-  --desktop-border-strong: var(--tan);
-  --desktop-text: var(--ink);
-  --desktop-text-muted: var(--ink-soft);
-  --desktop-text-subtle: var(--tan);
-  --desktop-accent: var(--bronze-deep);
-  --desktop-accent-hover: var(--bronze);
-  --desktop-accent-text: var(--cream);
-  --desktop-focus: var(--bronze);
-  --desktop-hover: var(--cream);
-  --desktop-hover-strong: var(--sand);
-  --desktop-selected: var(--cream-deep);
-  --desktop-success: var(--window-success);
-  --desktop-warning: var(--window-warn);
-  --desktop-error: var(--ember);
-  --desktop-error-border: var(--ember-30);
-  --desktop-error-surface: var(--ember-5);
-  --desktop-overlay: var(--ink-25);
-  --desktop-terminal: var(--ink);
-  --desktop-terminal-text: var(--cream);
 
   /* Typography. */
   --font-ui: "Geist Sans", ui-sans-serif, system-ui, sans-serif;
@@ -137,30 +108,4 @@
   --observer-width: 290px;
   --bottom-panel-height: 220px;
   --pane-handle-size: 6px;
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
-
-  --desktop-background: #160f0a;
-  --desktop-surface: #211710;
-  --desktop-surface-subtle: #2b1e14;
-  --desktop-canvas: #18100b;
-  --desktop-input: #2a1d14;
-  --desktop-border: #4c3827;
-  --desktop-border-strong: #72583c;
-  --desktop-text: #f5ede1;
-  --desktop-text-muted: #cbbba7;
-  --desktop-text-subtle: #987e62;
-  --desktop-accent: #d7aa6f;
-  --desktop-accent-hover: #e7c38f;
-  --desktop-accent-text: #1e150d;
-  --desktop-focus: #e0b877;
-  --desktop-hover: #2d2016;
-  --desktop-hover-strong: #3b2a1c;
-  --desktop-selected: #342418;
-  --desktop-error-surface: rgb(180 85 45 / 16%);
-  --desktop-overlay: rgb(0 0 0 / 65%);
-  --desktop-terminal: #0f0a07;
-  --desktop-terminal-text: #f5ede1;
 }

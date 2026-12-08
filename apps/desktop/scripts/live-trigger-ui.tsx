@@ -25,7 +25,7 @@ function Fixture() {
   onSave={() => {}} onRun={() => {}} onStop={() => {}} running={false} focusLocation={null}
   onReloadExternal={() => {}} onKeepLocal={() => {}} onObserverContextChange={() => {}} onDiagnosticsChange={() => {}}
   onAddContext={() => {}} markdownViewMode="edit" onMarkdownViewModeChange={() => {}}
-  editorSettings={DEFAULT_LOCAL_SETTINGS.editor} editorTheme="proactive-cream" /></div>
+  editorSettings={DEFAULT_LOCAL_SETTINGS.editor} editorTheme="proactive-light" /></div>
   <LiveObserverCard state={state} provider="demo" available onState={setState} onReview={() => {}} canAsk={!preview}
    onAsk={async () => { window.liveObserver.cancel(); const result = await window.observer.prepare({ provider:'demo', seed:{ mode:'explain', kind:'code', activeRelativePath:'main.py', fileName:'main.py', language:'python', content:draft, cursorLine:1, cursorColumn:1, exclusions:[], maximumTotalCharacters:6000, maximumRelatedFiles:1, maximumCharactersPerFile:6000 } }); if(result.ok) setPreview(result.value); }} />
   {preview && <ContextPreview request={preview} onChange={setPreview} onCancel={() => setPreview(null)} onSend={() => { void window.observer.ask(preview); }} />}

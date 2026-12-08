@@ -4,6 +4,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { useEffect, useRef } from "react";
 import { themeColor } from "./theme";
+import { followTerminalTheme, terminalTheme } from "./terminal-theme";
 
 export default function JavaRunTerminal({ visible }: { visible: boolean }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -21,11 +22,12 @@ export default function JavaRunTerminal({ visible }: { visible: boolean }) {
       fontSize: 12,
       lineHeight: 1.2,
       scrollback: 5_000,
-      theme: { background: themeColor("--desktop-terminal"), foreground: themeColor("--desktop-terminal-text"), cursor: themeColor("--coffee-accent") },
+      theme: terminalTheme(),
     });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(host);
+    const stopFollowingTheme = followTerminalTheme(terminal);
     terminalRef.current = terminal;
     let runId: string | null = null;
     fitRef.current = () => {
@@ -51,7 +53,7 @@ export default function JavaRunTerminal({ visible }: { visible: boolean }) {
     });
     const observer = new ResizeObserver(() => fitRef.current?.());
     observer.observe(host);
-    return () => { observer.disconnect(); input.dispose(); output(); complete(); terminal.dispose(); terminalRef.current = null; };
+    return () => { stopFollowingTheme(); observer.disconnect(); input.dispose(); output(); complete(); terminal.dispose(); terminalRef.current = null; };
   }, []);
 
   useEffect(() => {
