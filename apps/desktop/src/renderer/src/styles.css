@@ -7572,3 +7572,13 @@ html[data-platform="mac"] .app-shell .top-bar { padding-left: 84px; }
 }
 .settings-center .settings-navigation .settings-search input { height: var(--field-height); border: 1px solid var(--desktop-border-strong); border-radius: var(--radius-control); background: var(--desktop-input); padding-inline: 10px; }
 .dialog-backdrop.dialog-backdrop.dialog-backdrop.dialog-backdrop.dialog-backdrop.dialog-backdrop.dialog-backdrop .context-preview-actions button:not([role="tab"]) { min-height: 36px; }
+
+/* Privacy: local indexing and edit history */
+.memory-control-switch { display: inline-flex; align-items: center; gap: 10px; }
+.memory-state { padding: 0 8px; border-radius: 10px; background: var(--desktop-raised); color: var(--desktop-text-muted); font-size: 11px; line-height: 20px; white-space: nowrap; }
+.memory-state.on { background: var(--desktop-success-soft); color: var(--desktop-success-text); }
+.settings-center .memory-panel .memory-details { margin-top: 12px; }
+.settings-center .memory-panel .memory-details summary { cursor: pointer; color: var(--desktop-text-secondary); font-size: 12px; }
+.settings-center .memory-panel .memory-details dl { margin: 8px 0 0; }
+.settings-center .memory-panel .memory-details .setting-row { padding: 6px 0; }
+.settings-center .memory-panel .memory-details dd { margin: 0; font-family: var(--font-mono); font-size: 12px; }

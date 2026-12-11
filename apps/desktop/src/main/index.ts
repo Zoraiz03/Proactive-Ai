@@ -112,11 +112,11 @@ app.whenReady().then(() => {
     confirm: async kind => {
       const window = getAuthenticatedWindow(); if (!window) return false;
       const answer = await dialog.showMessageBox(window, {
-        title: 'Local project memory',
-        message: kind === 'purge' ? 'Purge the requested project memory?' : kind === 'resume' ? 'Resume local project indexing?' : 'Index this project locally for this session?',
-        detail: kind === 'purge' ? 'This removes the selected local memory records, not your project files.' :
-          'Eligible files and unsaved editor changes will be stored in local SQLite outside your project, with an edit journal, chunks and a symbol outline. Journal retention defaults to 30 days. Secret files and your exclusions are skipped. No AI requests or web capture are enabled. The Privacy Memory panel shows read-only counts. Consent ends when this workspace closes.',
-        buttons: ['Cancel', kind === 'purge' ? 'Purge memory' : 'Allow local indexing'], defaultId: 0, cancelId: 0, noLink: true,
+        title: 'Local indexing and edit history',
+        message: kind === 'purge' ? 'Delete the requested stored project records?' : kind === 'resume' ? 'Turn local indexing and edit history back on?' : 'Turn on local indexing and edit history for this workspace?',
+        detail: kind === 'purge' ? 'This removes the selected local records from this device, not your project files. It does not turn recording on or off.' :
+          'Eligible project files and unsaved editor changes will be stored in a local SQLite database outside your project, with an edit journal, chunks and a symbol outline. Edit history is kept for 30 days. Secret files and your exclusions are skipped. No AI requests or web capture are enabled. Recording stops when you turn this off or close this workspace; records already stored stay until they expire or you delete them.',
+        buttons: ['Cancel', kind === 'purge' ? 'Delete records' : 'Turn on'], defaultId: 0, cancelId: 0, noLink: true,
       });
       return answer.response === 1;
     },

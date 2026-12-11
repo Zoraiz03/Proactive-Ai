@@ -715,9 +715,6 @@ export default function App({ user, onSignOut }: AppProps) {
   const [observerStatus, setObserverStatus] = useState<ObserverStatus>("idle");
   const [explainQuestion, setExplainQuestion] = useState("");
   const [explainScope, setExplainScope] = useState<ExplainScopeChoice>("auto");
-  useEffect(() => {
-    if (openedWorkspace?.workspaceId) void window.engine.openMemory({ workspaceId: openedWorkspace.workspaceId });
-  }, [openedWorkspace?.workspaceId]);
   const explanation = useExplanation(openedWorkspace?.workspaceId, setObserverStatus);
   const clearExplanation = explanation.clear;
   const fix = useFixCode(openedWorkspace?.workspaceId,tabs,setObserverStatus);

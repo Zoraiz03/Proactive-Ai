@@ -52,6 +52,89 @@ test('edit IPC orders bootstrap and batches, rejects stale sessions and unauthor
   assert.equal((await f.invoke(ENGINE_CHANNELS.memoryBuffer, { workspaceId: f.id, sessionId: 'x', path: '../outside', content: text })).ok, false);
 }));
 
+const TEXT = 'export const count = 1;';
+const batchFor = (seq: number, text = TEXT) => ({ path: 'main.ts', clientSeq: seq, expectedBaseHash: journalHash(text), deltas: [
+  { path: 'main.ts', offset: text.length, removedLen: 0, inserted: '\n// typed', origin: 'typing', ts: Date.now() },
+] });
+const counts = async (f: { invoke: (channel: string, request: unknown) => Promise<IpcResult<MemoryStatus>>; id: string }) => {
+  const status = await f.invoke(ENGINE_CHANNELS.memoryStatus, { workspaceId: f.id }); assert.ok(status.ok); return status.value;
+};
+
+test('a workspace opens with indexing off, and no background path can start capture', async () => fixture(async f => {
+  let asked = 0; f.setConsent(async () => { asked++; return true; });
+  const off = await counts(f);
+  assert.ok(off.open && off.paused, 'stored records can be read, but recording is off');
+  assert.equal(off.indexedFiles, 0);
+  // Everything an editor, the file watcher and a save can send while it is off.
+  assert.equal((await f.invoke(ENGINE_CHANNELS.memoryBuffer, { workspaceId: f.id, sessionId: 'editor-1', path: 'main.ts', content: TEXT })).ok, false);
+  f.handlers.get(ENGINE_CHANNELS.memoryEdits)!(f.event, { workspaceId: f.id, sessionId: 'editor-1', batch: batchFor(1) });
+  await f.controller.filesChanged(['main.ts'], f.root);
+  await f.controller.fileSaved('main.ts');
+  const preview = await f.invoke(ENGINE_CHANNELS.memoryContext, { workspaceId: f.id, path: 'main.ts', content: TEXT, cursorLine: 1, cursorColumn: 1 });
+  assert.ok(!preview.ok && /Settings → Privacy/.test(preview.error), 'a preview explains how to turn it on');
+  const after = await counts(f);
+  assert.deepEqual([after.indexedFiles, after.chunks, after.symbols, after.journalRows], [0, 0, 0, 0]);
+  assert.equal(asked, 0, 'nothing asks the user on its own');
+}));
+
+test('turning it on needs a confirmed action; turning it off stops capture but keeps records; a new session starts off', async () => fixture(async f => {
+  let asked = 0, answer = false; f.setConsent(async () => { asked++; return answer; });
+  const refused = await f.invoke(ENGINE_CHANNELS.memoryOpen, { workspaceId: f.id });
+  assert.ok(refused.ok && refused.value.paused && refused.value.indexedFiles === 0, 'a dismissed confirmation is not consent');
+  assert.equal(asked, 1);
+
+  answer = true;
+  const on = await f.invoke(ENGINE_CHANNELS.memoryOpen, { workspaceId: f.id });
+  assert.ok(on.ok && !on.value.paused && on.value.indexedFiles === 1);
+  assert.equal(asked, 2);
+  assert.equal((await f.invoke(ENGINE_CHANNELS.memoryOpen, { workspaceId: f.id })).ok, true);
+  assert.equal(asked, 2, 'already on: no second question');
+
+  await f.invoke(ENGINE_CHANNELS.memoryBuffer, { workspaceId: f.id, sessionId: 'editor-1', path: 'main.ts', content: TEXT });
+  f.handlers.get(ENGINE_CHANNELS.memoryEdits)!(f.event, { workspaceId: f.id, sessionId: 'editor-1', batch: batchFor(1) });
+  await f.controller.fileSaved('main.ts');
+  assert.equal((await counts(f)).journalRows, 1, 'an edit made while on is recorded');
+
+  const off = await f.invoke(ENGINE_CHANNELS.memoryPause, { workspaceId: f.id, paused: true });
+  assert.ok(off.ok && off.value.paused);
+  await f.invoke(ENGINE_CHANNELS.memoryBuffer, { workspaceId: f.id, sessionId: 'editor-2', path: 'main.ts', content: TEXT });
+  f.handlers.get(ENGINE_CHANNELS.memoryEdits)!(f.event, { workspaceId: f.id, sessionId: 'editor-1', batch: batchFor(2, TEXT + '\n// typed') });
+  await f.controller.fileSaved('main.ts');
+  const kept = await counts(f);
+  assert.equal(kept.journalRows, 1, 'nothing more is recorded after turning it off');
+  assert.equal(kept.indexedFiles, 1, 'turning it off does not delete what is stored');
+
+  answer = true; asked = 0;
+  assert.ok((await f.invoke(ENGINE_CHANNELS.memoryOpen, { workspaceId: f.id })).ok);
+  assert.equal(asked, 1, 'turning it on again asks again');
+  await f.invoke(ENGINE_CHANNELS.memoryPause, { workspaceId: f.id, paused: true });
+
+  // The pause was saved, but reopening starts off and a fresh opt-in must work despite it.
+  await f.controller.setWorkspace(f.root, 7);
+  const reopened = await counts(f);
+  assert.ok(reopened.paused && reopened.indexedFiles === 1 && reopened.journalRows === 1, 'records are still there, recording is off');
+  asked = 0;
+  const again = await f.invoke(ENGINE_CHANNELS.memoryOpen, { workspaceId: f.id });
+  assert.equal(asked, 1);
+  assert.ok(again.ok && !again.value.paused, 'a deliberate opt-in clears a pause saved by an earlier session');
+
+  await f.controller.clearWorkspace();
+  await f.controller.setWorkspace(f.root, 7);
+  assert.ok((await counts(f)).paused, 'closing resets consent');
+}));
+
+test('deleting stored records is separate from stopping, and cancelling it is not an error', async () => fixture(async f => {
+  f.setConsent(async () => true);
+  await f.invoke(ENGINE_CHANNELS.memoryOpen, { workspaceId: f.id });
+  await f.invoke(ENGINE_CHANNELS.memoryPause, { workspaceId: f.id, paused: true });
+  f.setConsent(async () => false);
+  const cancelled = await f.invoke(ENGINE_CHANNELS.memoryPurge, { workspaceId: f.id, scope: 'all' });
+  assert.ok(cancelled.ok && cancelled.value.indexedFiles === 1);
+  f.setConsent(async () => true);
+  const deleted = await f.invoke(ENGINE_CHANNELS.memoryPurge, { workspaceId: f.id, scope: 'all' });
+  assert.ok(deleted.ok && deleted.value.indexedFiles === 0 && deleted.value.chunks === 0 && deleted.value.paused);
+}));
+
 async function fixture(run: (f: {
   root: string; data: string; id: string; event: IpcMainInvokeEvent;
   handlers: Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<IpcResult<MemoryStatus>>>;
@@ -115,11 +198,11 @@ test('consent cancellation performs no indexing and stale consent cannot index a
   let resolveConsent!: (value: boolean) => void;
   f.setConsent(() => new Promise(resolve => { resolveConsent = resolve; }));
   const opening = f.invoke(ENGINE_CHANNELS.memoryOpen, { workspaceId: f.id });
-  const other = join(f.data, 'other-project'); await mkdir(other);
+  const other = join(f.data, 'other-project'); await mkdir(other); const otherReal = await realpath(other);
   // Outside the DB directory but under userData is safe for this empty fixture.
-  await f.controller.setWorkspace(other, 7); resolveConsent(true);
+  await f.controller.setWorkspace(otherReal, 7); resolveConsent(true);
   assert.equal((await opening).ok, false);
-  const current = await f.invoke(ENGINE_CHANNELS.memoryStatus, { workspaceId: recentProjectId(other) });
+  const current = await f.invoke(ENGINE_CHANNELS.memoryStatus, { workspaceId: recentProjectId(otherReal) });
   assert.ok(current.ok && current.value.indexedFiles === 0);
 }));
 

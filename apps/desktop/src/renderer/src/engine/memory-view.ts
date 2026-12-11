@@ -26,3 +26,22 @@ export function memoryStateLabel(status: MemoryStatus): string {
   if (status.paused) return 'Memory paused';
   return status.scanning ? 'Scanning saved files' : 'Scan complete';
 }
+
+export type MemoryControl =
+  | { kind: 'loading' }
+  | { kind: 'unavailable'; message: string }
+  | { kind: 'off' }
+  | { kind: 'on'; scanning: boolean };
+
+/** On means recording is allowed right now; everything else, including a paused database, is off. */
+export function memoryControl(view: MemoryView, lastStatus: MemoryStatus | null): MemoryControl {
+  const status = view.status ?? lastStatus;
+  if (view.loading && !status) return { kind: 'loading' };
+  if (!status) return { kind: 'unavailable', message: view.error ?? 'Project memory is unavailable.' };
+  // A transient error (for example an edit batch that needs resynchronising) does not change what is switched on.
+  if (!status.open) return view.error ? { kind: 'unavailable', message: view.error } : { kind: 'loading' };
+  return status.paused ? { kind: 'off' } : { kind: 'on', scanning: status.scanning };
+}
+
+export const hasStoredRecords = (status: MemoryStatus): boolean =>
+  status.indexedFiles + status.chunks + status.symbols + status.journalRows + status.webCaptures > 0;

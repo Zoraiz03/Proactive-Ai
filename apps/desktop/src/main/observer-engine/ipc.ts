@@ -8,6 +8,7 @@ import { LocalSettingsStore } from '../settings-store.ts';
 import { recentProjectId } from '../recent-projects.ts';
 
 const denied = (): IpcResult<MemoryStatus> => ({ ok: false, error: 'Memory request denied. Open a project and sign in first.' });
+const notEnabled = (): IpcResult<MemoryStatus> => ({ ok: false, error: 'Turn on local indexing and edit history in Settings → Privacy to preview local context.' });
 const unavailable = (): IpcResult<MemoryStatus> => ({ ok: false, error: 'Project memory is unavailable. Check the native SQLite installation and local storage.' });
 const exact = (value: unknown, keys: string[]): value is Record<string, unknown> => !!value && typeof value === 'object' &&
   !Array.isArray(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
@@ -68,7 +69,8 @@ export function registerMemoryIpc(deps: {
       request.diagnostics.some(d=>!exact(d,['line','message']) || !Number.isSafeInteger(d.line) || Number(d.line)<1 || typeof d.message!=='string' || d.message.length>2000)))) return denied();
     const epoch=generation;
     return serial(async()=>{
-      if (!current(epoch,event) || !consent || service.status().paused) return denied();
+      if (!current(epoch,event)) return denied();
+      if (!consent || service.status().paused) return notEnabled();
       try {
         const options=await policy(); if (!current(epoch,event)) return denied();
         service.configure(options);
@@ -126,16 +128,23 @@ export function registerMemoryIpc(deps: {
     const epoch = generation;
     opening = true;
     try {
-      if (!consent && !await deps.confirm('open')) return current(epoch, event) ? snapshot() : denied();
+      // Nothing asks about this on its own: the Settings → Privacy control calls this. Turning it on from an off
+      // state (never enabled, or turned off) always needs the user's confirmation here in the main process.
+      const alreadyOn = consent && !service.status().paused;
+      if (!alreadyOn && !await deps.confirm('open')) return current(epoch, event) ? snapshot() : denied();
       if (!current(epoch, event)) return denied();
       consent = true;
       return await serial(async () => {
         const options = await policy();
         if (!current(epoch, event)) return denied();
         failure = false;
+        const wasOpen = service.status().open;
         service.configure({ ...options, memoryEnabled: true });
-        if (!service.status().open) await service.open(owner!.root, 'existing');
-        else await service.scan();
+        if (!wasOpen) await service.open(owner!.root, 'existing');
+        // A pause saved by an earlier session must not outlive a deliberate opt-in.
+        const wasPaused = service.status().paused;
+        if (wasPaused) service.setPaused(false);
+        if (wasOpen || wasPaused) await service.scan();
         return current(epoch, event) ? snapshot() : denied();
       });
     } catch { failure = current(epoch, event); if (failure) publish(unavailable()); return unavailable(); }
@@ -159,7 +168,9 @@ export function registerMemoryIpc(deps: {
     if (extra.length || !valid(event, request, ['workspaceId','scope']) || !validScope((request as Record<string,unknown>).scope)) return denied();
     const epoch = generation;
     try {
-      if (!await deps.confirm('purge') || !current(epoch, event)) return denied();
+      const confirmed = await deps.confirm('purge');
+      if (!current(epoch, event)) return denied();
+      if (!confirmed) return snapshot();
       sessions.clear();
       service.purge((request as { scope: PurgeScope }).scope);
       return snapshot();
