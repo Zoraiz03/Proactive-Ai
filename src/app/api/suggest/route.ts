@@ -77,7 +77,7 @@ const DesktopBody = z.object({
     context.addIssue({ code: z.ZodIssueCode.custom, message: "Invalid Live Observer project context." });
   }
   const automaticContextInvalid = body.mode !== "explain" || body.kind !== "code" ||
-    !["python", "javascript"].includes(body.language) || body.editBase || body.storeHistory ||
+    !["python", "javascript", "java"].includes(body.language) || body.editBase || body.storeHistory ||
     body.contextPackage.totalCharacters > 9_000 || body.contextPackage.items.length !== 3 ||
     !body.contextPackage.items.some((item) => item.type === "controlled_run_error") ||
     !body.contextPackage.items.some((item) => item.type === "nearby_code") ||

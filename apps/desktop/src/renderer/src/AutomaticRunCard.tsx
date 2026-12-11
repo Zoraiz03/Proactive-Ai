@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { AutomaticRunState } from "../../shared/automatic-run";
+import { AUTOMATIC_RUN_LANGUAGES, type AutomaticRunState } from "../../shared/automatic-run";
 import { OBSERVER_PROVIDER_LABELS, type ObserverProvider } from "../../shared/observer";
 
 export default function AutomaticRunCard({ state, provider, available, onState }: {
@@ -21,7 +21,7 @@ export default function AutomaticRunCard({ state, provider, available, onState }
       <div className="automatic-run-title"><h3>Auto-explain failed runs</h3><span className="automatic-run-badge">Experimental</span></div>
       <button className="observer-toggle" type="button" role="switch" aria-checked={state.enabled} aria-label="Auto-explain failed runs" disabled={configuring || (!available && !state.enabled)} onClick={() => void toggle()}>{configuring ? "Please wait…" : state.enabled ? "On" : "Off"}</button>
     </div>
-    <div className="automatic-run-meta" aria-label="Automatic failed-run capabilities"><span>Python</span><span>JavaScript</span><span>Session only</span><span>{OBSERVER_PROVIDER_LABELS[state.provider ?? provider]}</span></div>
+    <div className="automatic-run-meta" aria-label="Automatic failed-run capabilities">{AUTOMATIC_RUN_LANGUAGES.map((language) => <span key={language.id}>{language.label}</span>)}<span>Session only</span><span>{OBSERVER_PROVIDER_LABELS[state.provider ?? provider]}</span></div>
     <div className={`automatic-run-status automatic-run-status-${state.status}`} role="status"><span aria-hidden="true" /><p>{state.message}</p></div>
     {error && <p className="automatic-run-error" role="alert">{error}</p>}
     {state.explanation && <article className="observer-suggestion" aria-label="Automatic explanation">

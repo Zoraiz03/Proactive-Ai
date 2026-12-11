@@ -23,6 +23,16 @@ export const AUTOMATIC_RUN_CONFIG = Object.freeze({
   maximumExplanationCharacters: 2_000,
 });
 
+/** Languages Auto-explain covers, and what the user was told when they enabled it. */
+export const AUTOMATIC_RUN_LANGUAGES = [
+  { id: "python", label: "Python" },
+  { id: "javascript", label: "JavaScript" },
+  { id: "java", label: "Java" },
+] as const;
+export const AUTOMATIC_RUN_LANGUAGE_LIST = "Python, JavaScript or Java";
+/** A session only explains languages that were part of the wording its consent was given under. */
+export const AUTOMATIC_RUN_CONSENT_LANGUAGES: readonly string[] = AUTOMATIC_RUN_LANGUAGES.map((language) => language.id);
+
 export interface AutomaticRunActivity {
   relativePath: string | null;
   dirty: boolean;

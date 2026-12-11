@@ -1,5 +1,5 @@
 import { dialog, ipcMain, type BrowserWindow } from "electron";
-import { AUTOMATIC_RUN_CHANNELS, AUTOMATIC_RUN_CONFIG, AUTOMATIC_RUN_OFF, type AutomaticRunActivity } from "../shared/automatic-run";
+import { AUTOMATIC_RUN_CHANNELS, AUTOMATIC_RUN_CONFIG, AUTOMATIC_RUN_CONSENT_LANGUAGES, AUTOMATIC_RUN_LANGUAGE_LIST, AUTOMATIC_RUN_OFF, type AutomaticRunActivity } from "../shared/automatic-run";
 import { OBSERVER_PROVIDERS, OBSERVER_PROVIDER_LABELS, type ObserverProvider } from "../shared/observer";
 import { AutomaticRunController } from "./automatic-run";
 import { ObserverApiClient } from "./observer-client";
@@ -43,11 +43,11 @@ export function registerAutomaticRunIpc(getWindow: () => BrowserWindow | null, u
     try {
       const answer = await dialog.showMessageBox(window, {
         type: "question", title: "Enable automatic failed-run explanations?", message: "Allow Observer to explain failed runs automatically for this project session?",
-        detail: `After failed Python/JavaScript runs, a nearby code excerpt (up to ${AUTOMATIC_RUN_CONFIG.maximumCodeCharacters} characters, possibly the whole file if short) and up to ${AUTOMATIC_RUN_CONFIG.maximumErrorCharacters} error characters will be sent through your configured backend to ${OBSERVER_PROVIDER_LABELS[provider as ObserverProvider]} without a per-request preview. Up to ${AUTOMATIC_RUN_CONFIG.maximumRequestsPerHour} requests per hour; provider charges may apply. No raw keystrokes, stdout, unrelated files, or Context Tray items are included. No automatic edits or commands. Suggestions are not saved to history. Turns off when the project/session changes. Requests already received by a provider cannot be recalled.`,
+        detail: `After failed ${AUTOMATIC_RUN_LANGUAGE_LIST} runs, a nearby code excerpt (up to ${AUTOMATIC_RUN_CONFIG.maximumCodeCharacters} characters, possibly the whole file if short) and up to ${AUTOMATIC_RUN_CONFIG.maximumErrorCharacters} error characters (for Java, the compiler's first error or the uncaught exception and its stack) will be sent through your configured backend to ${OBSERVER_PROVIDER_LABELS[provider as ObserverProvider]} without a per-request preview. Up to ${AUTOMATIC_RUN_CONFIG.maximumRequestsPerHour} requests per hour; provider charges may apply. No raw keystrokes, program output other than that error, anything you type into a running program, unrelated files, or Context Tray items are included. No automatic edits or commands. Suggestions are not saved to history. Turns off when the project/session changes. Requests already received by a provider cannot be recalled.`,
         buttons: ["Cancel", "Enable for this session"], defaultId: 0, cancelId: 0, noLink: true,
       });
       if (generation !== consentGeneration || !trusted(event) || answer.response !== 1) return { ok: true, value: controller.getState() };
-      controller.configure(true, provider as ObserverProvider);
+      controller.configure(true, provider as ObserverProvider, AUTOMATIC_RUN_CONSENT_LANGUAGES);
       return { ok: true, value: controller.getState() };
     } finally { confirming = false; }
   });

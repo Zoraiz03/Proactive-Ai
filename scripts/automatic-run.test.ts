@@ -86,6 +86,20 @@ for (const invalid of [
 ]) assert.equal((await send(invalid)).status, 400);
 assert.equal(providerCalls, 1, "invalid automatic requests must not call a provider");
 authenticated = false; assert.equal((await send(body)).status, 401); assert.equal(providerCalls, 1);
+
+// Java: a compiler error is accepted, reaches the provider once, and is described as a compile-time error.
+authenticated = true;
+const javaRequest = buildAutomaticRunRequest({
+  snapshot: { runId: randomUUID(), relativePath: "src/demo/Helper.java", language: "java", content: "package demo;\nclass Helper {\n  void go() {\n    String s = 1;\n  }\n}\n" },
+  line: 4, error: "javac compilation error. The program was not run.\nsrc/demo/Helper.java:4: error: incompatible types: int cannot be converted to String\n    String s = 1;\n               ^",
+}, "demo", { enabled: true, exclusions: [], maximumCharacters: 9_000 })!;
+assert.ok(javaRequest);
+const javaContext = ProjectContextSchema.parse(javaRequest.contextPackage);
+assert.match(buildPrompt({ automaticRun: true, fileName: javaRequest.fileName, kind: "code", content: formatUntrustedProjectContext(javaContext), context: { mode: "explain" }, projectContext: javaContext }), /Python, JavaScript or Java failure[\s\S]*javac compilation error[\s\S]*compile-time error, not a runtime exception/);
+assert.equal((await send({ ...javaRequest, client: "desktop" })).status, 200);
+assert.equal(providerCalls, 2, "exactly one provider call for the Java request");
+for (const invalid of [{ ...javaRequest, language: "c" }, { ...javaRequest, storeHistory: true }, { ...javaRequest, mode: "fix_error" }]) assert.equal((await send({ ...invalid, client: "desktop" })).status, 400);
+assert.equal(providerCalls, 2);
 console.log("automatic failed-run backend harness: all assertions passed");
 
 // Live Observer shares authentication/provider dispatch but has its own bounded contract.

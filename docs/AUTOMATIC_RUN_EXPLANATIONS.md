@@ -24,7 +24,7 @@ automatically.
 1. User opens a local project, selects an Observer provider, and turns the switch on.
 2. A native confirmation explains automatic transmission, provider costs, limits,
    session lifetime, and the possibility of including a complete short file.
-3. An IDE-controlled Python/JavaScript run starts; main retains its source snapshot.
+3. An IDE-controlled Python, JavaScript or Java run starts; main retains its source snapshot.
 4. A nonzero exit with a diagnostic in that same file becomes a candidate.
 5. After a two-second quiet period, main checks current activity, source freshness,
    authentication, synced privacy preferences, local exclusions, and request limits.
@@ -35,8 +35,9 @@ automatically.
 
 ## Boundaries
 
-- Python `.py` and Node JavaScript `.js`/`.mjs` only; no C, C++, Java, terminal
-  command monitoring, tests/builds, documentation, or speculative suggestions.
+- Python `.py`, Node JavaScript `.js`/`.mjs` and Java `.java` (runs started from the
+  IDE's Run action) only; no C, C++, terminal command monitoring, tests/builds,
+  documentation, or speculative suggestions.
 - Defaults in `apps/desktop/src/shared/automatic-run.ts`: 2-second pause,
   60-second cooldown, 6 attempts per hour, 2-minute evidence expiry, 12 lines on
   either side of the error line, 6,000 code characters, 2,000 stderr characters.
@@ -104,5 +105,31 @@ with raw errors and manual Ask Observer using student tasks. Improve context and
 timing from observed failures before broadening triggers. Keep this experiment
 separate from the remaining Phase 14 usability/release-readiness work.
 
+## Java (added 2026-12-09)
 
+A failed Java **Run** is explained through the same pipeline, switch and limits.
+
+- **Compile failure:** the first `javac` error, with its source line and caret, and
+  a 12-line excerpt of the file it points to. That can be a different file from the
+  one that was run (a `Helper.java` error after running `App.java`). Pausing,
+  editing and tab changes are judged against the file that was run. The text starts
+  `javac compilation error. The program was not run.` so it is never described as a
+  runtime exception. File names are made workspace-relative before absolute paths
+  are masked.
+- **Runtime failure:** the uncaught exception and its stack, preferring a frame from
+  the user's own files, and an excerpt around that frame. Only the exception is
+  extracted from the program's terminal output. The rest of the transcript, the
+  prompt, and anything typed into the program are not sent. An exception message
+  can itself quote input (for example `NumberFormatException: For input string`).
+- A nonzero exit with no diagnostic or exception follows the existing policy: nothing
+  is sent and the panel says no source location was found.
+- One explanation at most per failed Run: a run produces a single completion, the
+  controller drops the run record after the first one, and identical failures are
+  deduplicated. Success, a user Stop and a program still waiting for input send nothing.
+- Consent is remembered per language as well as per session. Sessions are in memory,
+  so one cannot predate Java today, but a session enabled for other languages only
+  would need to be turned off and on again before its first Java request.
+- The hosted `/api/suggest` route must accept `java` for automatic requests and its
+  prompt names Java: **redeploy or restart the backend together with the desktop.**
+- Needs **Privacy → include terminal error** to be on, as for Python and JavaScript.
 

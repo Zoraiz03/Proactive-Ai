@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { delimiter, extname, join } from "node:path";
 import { detectJdks, JDK_INSTALL_HINT, type JdkSelection } from "./java/jdk.ts";
 import { planJavaRun, scanJavaProject, type JavaRunPlan } from "./java/project.ts";
+import { compileFailureText, runtimeFailureText, type JavaFailureEvidence } from "./java/failure-evidence.ts";
 import { javacArgumentFile, parseJavacDiagnostics, parseJavaStackTrace, stripAnsi } from "./java/build.ts";
 import type { PseudoTerminal } from "./terminal-session.ts";
 import type {
@@ -67,7 +68,7 @@ interface RunSink {
   output: (webContentsId: number, event: RunOutputEvent) => void;
   complete: (webContentsId: number, event: RunCompleteEvent) => void;
   startedEvidence?: (webContentsId: number, snapshot: AutomaticRunSnapshot) => void;
-  completedEvidence?: (webContentsId: number, event: RunCompleteEvent, stderr: string) => void;
+  completedEvidence?: (webContentsId: number, event: RunCompleteEvent, stderr: string, java?: JavaFailureEvidence) => void;
 }
 
 export function commandForRunFile(
@@ -273,6 +274,8 @@ export class RunSessionController {
       };
       this.active = active;
       buildDirectory = null; // finish() and stopActive() own it from here.
+      // Main keeps this only while Auto-explain is on for the session; it is how a failed Java run can be explained.
+      this.sink.startedEvidence?.(webContentsId, { runId: active.runId, relativePath: active.relativePath, language: "java", content: source.content });
       this.handleOutput(active, "stdout", `Compiling ${plan.files.length} Java file${plan.files.length === 1 ? "" : "s"} from ${plan.sourceRoot || "the workspace root"} with JDK ${jdk.version}…\n${plan.warnings.map((warning) => `${warning}\n`).join("")}`);
       compiler.stdout.setEncoding("utf8");
       compiler.stderr.setEncoding("utf8");
@@ -314,6 +317,16 @@ export class RunSessionController {
     }
   }
 
+  private async javaEvidence(active: ActiveRun): Promise<JavaFailureEvidence | undefined> {
+    const java = active.java!;
+    const found = java.phase === "compiling"
+      ? compileFailureText(active.rootPath, active.stderr)
+      : runtimeFailureText(java.sourceRoot, java.files, active.stdout);
+    if (!found) return undefined;
+    try { return { ...found, content: (await readWorkspaceTextFile(active.rootPath, found.relativePath)).content }; }
+    catch { return undefined; }
+  }
+
   private discardBuild(active: ActiveRun): void {
     if (!active.java) return;
     // Windows may hold class files briefly after the process exits.
@@ -342,6 +355,9 @@ export class RunSessionController {
     if (this.active !== active) return;
     let sourceUnchanged = false;
     try { const latest=await readWorkspaceTextFile(active.rootPath,active.relativePath); sourceUnchanged=createHash('sha256').update(latest.content).digest('hex')===active.sourceHash; } catch { /* Unavailable source is not verified. */ }
+    // Only a failed run has anything to explain: one diagnostic or one exception, never the terminal transcript.
+    let javaEvidence: JavaFailureEvidence | undefined;
+    if (active.java && !active.stopped && exitCode !== 0) javaEvidence = await this.javaEvidence(active);
     if(this.active!==active)return;
     this.active = null;
     const status = active.stopped ? "stopped" : exitCode === 0 ? "succeeded" : "failed";
@@ -358,8 +374,9 @@ export class RunSessionController {
           : parseJavaStackTrace(active.java.sourceRoot, active.java.files, active.stdout),
     };
     this.discardBuild(active);
-    // Java support is independent of Observer, so its runs are not offered as evidence.
-    if (!active.java) this.sink.completedEvidence?.(active.webContentsId, completion, active.stderr);
+    // The compiler's own output is evidence for a failed build. A running program's output also holds what the
+    // user typed, so only the extracted exception is passed on.
+    this.sink.completedEvidence?.(active.webContentsId, completion, active.java?.phase === "running" ? "" : active.stderr, javaEvidence);
     this.sink.complete(active.webContentsId, completion);
   }
 

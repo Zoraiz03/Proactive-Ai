@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { basename, extname } from "node:path";
 import {
-  AUTOMATIC_RUN_CONFIG, AUTOMATIC_RUN_OFF,
+  AUTOMATIC_RUN_CONFIG, AUTOMATIC_RUN_CONSENT_LANGUAGES, AUTOMATIC_RUN_LANGUAGE_LIST, AUTOMATIC_RUN_LANGUAGES, AUTOMATIC_RUN_OFF,
   type AutomaticRunActivity, type AutomaticRunState,
 } from "../shared/automatic-run.ts";
+import type { JavaFailureEvidence } from "./java/failure-evidence.ts";
 import type { ObserverAskResult, ObserverProvider, ObserverRequest } from "../shared/observer.ts";
 import { projectContextCost, type ProjectContextItem } from "../shared/project-context.ts";
 import type { RunCompleteEvent, RunLanguage } from "../shared/runner.ts";
@@ -30,6 +31,9 @@ interface Candidate {
   error: string;
   key: string;
   createdAt: number;
+  /** The file the user ran from: pausing, editing and tab changes are judged against it. */
+  activityPath: string;
+  kind?: "compile" | "runtime";
 }
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -40,7 +44,7 @@ export function buildAutomaticRunRequest(candidate: Pick<Candidate, "snapshot" |
   const { snapshot, line, error } = candidate;
   if (!policy.enabled || isExcludedFromAiContext(snapshot.relativePath, policy.exclusions)) return null;
   if (snapshot.relativePath.split(/[\\/]/).some((part) => ["..", ".git", "node_modules", "dist", "build", "out", "vendor", "coverage"].includes(part)) || /^(?:\/|[a-z]:)/i.test(snapshot.relativePath)) return null;
-  if (![".py", ".js", ".mjs"].includes(extname(snapshot.relativePath).toLowerCase())) return null;
+  if (![".py", ".js", ".mjs", ".java"].includes(extname(snapshot.relativePath).toLowerCase())) return null;
   // Fail closed, rather than shipping a partially redacted error explanation.
   if (redactContextSecrets(snapshot.content).redacted || redactContextSecrets(error).redacted) return null;
   const lines = snapshot.content.split(/\r?\n/);
@@ -51,7 +55,8 @@ export function buildAutomaticRunRequest(candidate: Pick<Candidate, "snapshot" |
   // Do not truncate away the error line or exceed the user's context budget.
   if (excerpt.length > AUTOMATIC_RUN_CONFIG.maximumCodeCharacters || !excerpt.trim()) return null;
   const safeError = error.slice(-AUTOMATIC_RUN_CONFIG.maximumErrorCharacters)
-    .replace(/(?:file:\/\/)?(?:[A-Za-z]:[\\/]|\/)[^\s"'<>]+/g, "[local path]");
+    // Only absolute paths are masked: a workspace-relative path such as src/demo/Helper.java keeps its file name.
+    .replace(/(?<![\w.\-])(?:file:\/\/)?(?:[A-Za-z]:[\\/]|\/)[^\s"'<>]+/g, "[local path]");
   const item = (id: string, type: ProjectContextItem["type"], content: string, provenance: ProjectContextItem["source"]["provenance"], source: Partial<ProjectContextItem["source"]> = {}): ProjectContextItem => ({
     id, type, content, priority: 1, source: { provenance, ...source }, reason: "Opt-in automatic explanation of a controlled failed run.",
     ...projectContextCost(content), optional: false, completeFile: false, truncated: false, redacted: false,
@@ -101,6 +106,8 @@ export class AutomaticRunController {
   private requests: number[] = [];
   private lastRequestAt = Number.NEGATIVE_INFINITY;
   private busy = false;
+  private consented: readonly string[] = AUTOMATIC_RUN_CONSENT_LANGUAGES;
+  private stateActivityPath: string | undefined;
   private readonly dependencies: AutomaticRunDependencies;
   private readonly now: () => number;
 
@@ -111,9 +118,10 @@ export class AutomaticRunController {
 
   getState(): AutomaticRunState { return { ...this.state }; }
 
-  configure(enabled: boolean, provider: ObserverProvider): void {
+  configure(enabled: boolean, provider: ObserverProvider, consentedLanguages: readonly string[] = AUTOMATIC_RUN_CONSENT_LANGUAGES): void {
     this.invalidate(); this.snapshot = null;
-    this.state = enabled ? { enabled: true, provider, status: "armed", message: "Waiting for your next failed Python or JavaScript run." } : { ...AUTOMATIC_RUN_OFF };
+    this.consented = [...consentedLanguages]; this.stateActivityPath = undefined;
+    this.state = enabled ? { enabled: true, provider, status: "armed", message: `Waiting for your next failed ${AUTOMATIC_RUN_LANGUAGE_LIST} run.` } : { ...AUTOMATIC_RUN_OFF };
     this.publish();
   }
 
@@ -133,7 +141,7 @@ export class AutomaticRunController {
   observeActivity(activity: AutomaticRunActivity): void {
     this.activity = activity; this.activityAt = this.now();
     if (!this.state.enabled) return;
-    const path = this.candidate?.snapshot.relativePath ?? this.snapshot?.relativePath ?? this.state.relativePath;
+    const path = this.candidate?.activityPath ?? this.snapshot?.relativePath ?? (this.state.relativePath ? this.stateActivityPath ?? this.state.relativePath : undefined);
     if (path && (activity.relativePath !== path || activity.dirty)) this.invalidateFiles();
     if (activity.blocked || !activity.focused) {
       this.quietSince = this.now();
@@ -146,22 +154,31 @@ export class AutomaticRunController {
     if (this.state.enabled) { this.state = { enabled: true, provider: this.state.provider, status: "armed", message: "Waiting for this run to finish." }; this.publish(); }
   }
 
-  runCompleted(event: RunCompleteEvent, stderr: string): void {
+  /** `java` is only given for Java runs: one compiler diagnostic or one uncaught exception, never the whole terminal. */
+  runCompleted(event: RunCompleteEvent, stderr: string, java?: JavaFailureEvidence): void {
     const snapshot = this.snapshot; this.snapshot = null;
     if (!this.state.enabled || !snapshot || snapshot.runId !== event.runId) return;
     this.invalidate();
     if (event.status !== "failed" || event.exitCode === null || event.exitCode === 0) {
       this.state = { enabled: true, provider: this.state.provider, status: "armed", message: "No automatic explanation needed for this run." }; this.publish(); return;
     }
-    const diagnostic = event.diagnostics.find((value) => value.relativePath === snapshot.relativePath);
-    if (redactContextSecrets(stderr).redacted) { this.skip("Potential secret material was detected in run output. Nothing was sent."); return; }
-    if (!diagnostic || !stderr.trim()) { this.skip("No reliable source location was found. Use Ask Observer to provide more context."); return; }
-    const error = stderr.slice(-AUTOMATIC_RUN_CONFIG.maximumErrorCharacters);
-    const key = hash(`${snapshot.relativePath}\0${snapshot.content}\0${diagnostic.line}\0${diagnostic.message}`);
+    if (!this.consented.includes(snapshot.language)) {
+      const label = AUTOMATIC_RUN_LANGUAGES.find((language) => language.id === snapshot.language)?.label ?? snapshot.language;
+      this.skip(`Auto-explain was turned on before ${label} runs were included. Turn it off and on again to allow them.`); return;
+    }
+    // A Java compiler error can be in a different file from the one that was run; the excerpt comes from the failing file.
+    const source = java ? { ...snapshot, relativePath: java.relativePath, content: java.content } : snapshot;
+    const diagnostic = java ? { line: java.line, message: java.message } : event.diagnostics.find((value) => value.relativePath === snapshot.relativePath);
+    const evidence = java ? java.text : stderr;
+    if (redactContextSecrets(evidence).redacted) { this.skip("Potential secret material was detected in run output. Nothing was sent."); return; }
+    if (!diagnostic || !evidence.trim()) { this.skip("No reliable source location was found. Use Ask Observer to provide more context."); return; }
+    const error = evidence.slice(-AUTOMATIC_RUN_CONFIG.maximumErrorCharacters);
+    const key = hash(`${source.relativePath}\0${source.content}\0${diagnostic.line}\0${diagnostic.message}`);
     if (this.seen.has(key)) { this.skip("This unchanged failure was already considered. No repeat request was sent."); return; }
     this.quietSince = this.now();
-    this.candidate = { snapshot, error, key, line: diagnostic.line, createdAt: this.now() };
-    this.state = { enabled: true, provider: this.state.provider, status: "waiting", message: "Waiting for a short pause before explaining this failed run.", relativePath: snapshot.relativePath, line: diagnostic.line }; this.publish();
+    this.candidate = { snapshot: source, error, key, line: diagnostic.line, createdAt: this.now(), activityPath: snapshot.relativePath, ...(java ? { kind: java.kind } : {}) };
+    this.stateActivityPath = snapshot.relativePath;
+    this.state = { enabled: true, provider: this.state.provider, status: "waiting", message: "Waiting for a short pause before explaining this failed run.", relativePath: source.relativePath, line: diagnostic.line }; this.publish();
   }
 
   dismiss(): void {
@@ -178,7 +195,7 @@ export class AutomaticRunController {
 
   private activityAllows(candidate: Candidate): boolean {
     const activity = this.activity;
-    return Boolean(activity && this.now() - this.activityAt <= AUTOMATIC_RUN_CONFIG.activityFreshnessMs && activity.focused && !activity.blocked && !activity.dirty && activity.relativePath === candidate.snapshot.relativePath && this.now() - this.quietSince >= AUTOMATIC_RUN_CONFIG.pauseMs && this.now() - candidate.createdAt <= AUTOMATIC_RUN_CONFIG.maximumAgeMs);
+    return Boolean(activity && this.now() - this.activityAt <= AUTOMATIC_RUN_CONFIG.activityFreshnessMs && activity.focused && !activity.blocked && !activity.dirty && activity.relativePath === candidate.activityPath && this.now() - this.quietSince >= AUTOMATIC_RUN_CONFIG.pauseMs && this.now() - candidate.createdAt <= AUTOMATIC_RUN_CONFIG.maximumAgeMs);
   }
 
   async tick(): Promise<void> {
@@ -214,7 +231,7 @@ export class AutomaticRunController {
       if (!result.ok) {
         this.state = { enabled: true, provider: this.state.provider, status: "error", message: "Automatic explanation failed. Check your connection/provider settings or use Ask Observer. No automatic retry will occur." };
       } else {
-        this.state = { ...this.state, status: "ready", message: "Automatic failed-run explanation", explanation: result.value.suggestion.explanation.slice(0, AUTOMATIC_RUN_CONFIG.maximumExplanationCharacters), reason: `Your latest ${candidate.snapshot.language} run failed at ${candidate.snapshot.relativePath}:${candidate.line}. Auto-explain is enabled.` };
+        this.state = { ...this.state, status: "ready", message: "Automatic failed-run explanation", explanation: result.value.suggestion.explanation.slice(0, AUTOMATIC_RUN_CONFIG.maximumExplanationCharacters), reason: candidate.kind === "compile" ? `Compiling your latest Java run failed at ${candidate.snapshot.relativePath}:${candidate.line}. Auto-explain is enabled.` : `Your latest ${candidate.snapshot.language} run failed at ${candidate.snapshot.relativePath}:${candidate.line}. Auto-explain is enabled.` };
       }
       this.publish();
     } catch {

@@ -21,7 +21,7 @@ export function registerRunIpc(getMainWindow: () => BrowserWindow | null, automa
   };
   const controller = new RunSessionController({
     startedEvidence: (_id, snapshot) => automaticRun?.runStarted(snapshot),
-    completedEvidence: (_id, event, stderr) => automaticRun?.runCompleted(event, stderr),
+    completedEvidence: (_id, event, stderr, java) => automaticRun?.runCompleted(event, stderr, java),
     output: (id, event) => send(RUNNER_CHANNELS.output, id, event),
     complete: (id, event) => send(RUNNER_CHANNELS.complete, id, event),
   }, {

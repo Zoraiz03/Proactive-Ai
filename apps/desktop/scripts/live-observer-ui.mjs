@@ -219,7 +219,7 @@ try {
    assert.equal(failedRunLayout.headingText, 'Auto-explain failed runs');
    assert.ok(failedRunLayout.headingFont>=14&&failedRunLayout.headingTransform==='none', 'Failed Runs heading should use readable sentence case');
    assert.equal(failedRunLayout.hasExperimentalBadge, true);
-   assert.equal(failedRunLayout.metaCount, 4, 'Language, session, and provider metadata should be scannable');
+   assert.equal(failedRunLayout.metaCount, 5, 'Language (Python, JavaScript, Java), session, and provider metadata should be scannable');
    assert.ok(failedRunLayout.statusFont>=12&&failedRunLayout.safetyFont>=11, 'Status and safety copy should remain readable');
    await js('document.querySelector("[data-observer-panel=\\"failed-runs\\"] [aria-label=\\"Automatic failed-run explanations\\"]").scrollIntoView({block:"center"})');
    await new Promise(r=>setTimeout(r,50));

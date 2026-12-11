@@ -12,6 +12,7 @@ import type { RunCompleteEvent } from "../shared/runner.ts";
 import type { IpcResult } from "../shared/workspace.ts";
 import { ObserverApiClient } from "./observer-client.ts";
 import { RunSessionController } from "./run-session.ts";
+import type { JavaFailureEvidence } from "./java/failure-evidence.ts";
 
 const snapshot = (): AutomaticRunSnapshot => ({ runId: randomUUID(), relativePath: "main.py", language: "python", content: "value = 0\nprint(1 / value)\n" });
 const failure = (source: AutomaticRunSnapshot): RunCompleteEvent => ({ runId: source.runId, status: "failed", exitCode: 1, durationMs: 10, diagnostics: [{ relativePath: source.relativePath, line: 2, column: 1, message: "ZeroDivisionError: division by zero", source: source.language }] });
@@ -24,6 +25,7 @@ function fixture() {
   let content = snapshot().content;
   let ask: (request: ObserverRequest, signal: AbortSignal) => Promise<IpcResult<ObserverAskResult>> = async () => answer;
   let getPolicy = async () => policy;
+  let activePath = "main.py";
   const calls: ObserverRequest[] = [];
   const signals: AbortSignal[] = [];
   const states: AutomaticRunState[] = [];
@@ -33,10 +35,10 @@ function fixture() {
     ask: async (request, signal) => { calls.push(request); signals.push(signal); return ask(request, signal); },
     publish: (state) => states.push(state),
   });
-  const activity = (overrides = {}) => controller.observeActivity({ relativePath: "main.py", focused: true, dirty: false, blocked: false, ...overrides });
+  const activity = (overrides = {}) => controller.observeActivity({ relativePath: activePath, focused: true, dirty: false, blocked: false, ...overrides });
   const queue = (source = snapshot()) => { controller.runStarted(source); controller.runCompleted(failure(source), stderr); activity({ relativePath: source.relativePath }); return source; };
   const advance = (ms: number = AUTOMATIC_RUN_CONFIG.pauseMs) => { now += ms; activity(); };
-  return { controller, calls, signals, states, queue, activity, advance, setContent: (value: string) => { content = value; }, setAsk: (value: typeof ask) => { ask = value; }, setPolicy: (value: typeof getPolicy) => { getPolicy = value; } };
+  return { controller, calls, signals, states, queue, activity, advance, setContent: (value: string) => { content = value; }, setActivePath: (value: string) => { activePath = value; }, setAsk: (value: typeof ask) => { ask = value; }, setPolicy: (value: typeof getPolicy) => { getPolicy = value; } };
 }
 
 test("disabled mode never sends; enabling does not replay an old failure", async () => {
@@ -207,4 +209,111 @@ test("real Python failure has a usable source location", async (t) => {
     assert.equal(evidence?.diagnostics[0].relativePath, "fail.py");
     assert.equal(evidence?.diagnostics[0].line, 2);
   } finally { runner.dispose(); await rm(directory, { recursive: true, force: true }); }
+});
+
+// ── Java ─────────────────────────────────────────────────────────────────────
+
+const APP_JAVA = "package demo;\npublic class App {\n  public static void main(String[] a) { new Helper().go(); }\n}\n";
+const HELPER_JAVA = "package demo;\npublic class Helper {\n  void go() {\n    int count = 0;\n    String label = count;\n  }\n}\n";
+const javaRun = (): AutomaticRunSnapshot => ({ runId: randomUUID(), relativePath: "src/demo/App.java", language: "java", content: APP_JAVA });
+const javaFail = (source: AutomaticRunSnapshot, status: RunCompleteEvent["status"] = "failed", exitCode: number | null = 1): RunCompleteEvent =>
+  ({ runId: source.runId, status, exitCode, durationMs: 5, diagnostics: [] });
+const compileEvidence: JavaFailureEvidence = {
+  kind: "compile", relativePath: "src/demo/Helper.java", line: 5, message: "incompatible types: int cannot be converted to String", content: HELPER_JAVA,
+  text: "javac compilation error. The program was not run.\nsrc/demo/Helper.java:5: error: incompatible types: int cannot be converted to String\n    String label = count;\n                   ^",
+};
+const runtimeEvidence: JavaFailureEvidence = {
+  kind: "runtime", relativePath: "src/demo/Helper.java", line: 4, message: "java.lang.ArithmeticException: / by zero", content: HELPER_JAVA,
+  text: "Java uncaught exception. The program compiled and ran, then failed.\nException in thread \"main\" java.lang.ArithmeticException: / by zero\n\tat demo.Helper.go(Helper.java:4)\n\tat demo.App.main(App.java:3)",
+};
+
+test("a Java compile error in another file sends one request about that file, gated on the file that was run", async () => {
+  const f = fixture(); f.controller.configure(true, "demo"); f.setActivePath("src/demo/App.java"); f.setContent(HELPER_JAVA);
+  const run = javaRun();
+  f.controller.runStarted(run);
+  f.controller.runCompleted(javaFail(run), "javac output", compileEvidence);
+  // The same run reporting again (for example a process exit after the diagnostic) cannot queue a second request.
+  f.controller.runCompleted(javaFail(run), "", undefined);
+  f.advance(); await f.controller.tick();
+  assert.equal(f.calls.length, 1);
+  const request = f.calls[0];
+  assert.equal(request.language, "java");
+  assert.equal(request.contextPackage!.activeFile.relativePath, "src/demo/Helper.java");
+  const error = request.contextPackage!.items.find((item) => item.type === "controlled_run_error")!;
+  assert.match(error.content, /^javac compilation error\. The program was not run\.\nsrc\/demo\/Helper\.java:5: error: incompatible types/);
+  assert.doesNotMatch(error.content, /local path|runtime exception/i);
+  assert.equal(error.source.relativePath, "src/demo/Helper.java");
+  assert.equal(error.source.lineStart, 5);
+  assert.match(request.contextPackage!.items.find((item) => item.type === "nearby_code")!.content, /String label = count;/);
+  assert.equal(f.states.at(-1)!.status, "ready");
+  assert.match(f.states.at(-1)!.reason!, /^Compiling your latest Java run failed at src\/demo\/Helper\.java:5/);
+  for (let i = 0; i < 3; i += 1) { f.advance(70_000); await f.controller.tick(); }
+  assert.equal(f.calls.length, 1, "still one request for this run");
+});
+
+test("switching to another file before the pause cancels a Java explanation", async () => {
+  const f = fixture(); f.controller.configure(true, "demo"); f.setActivePath("src/demo/App.java"); f.setContent(HELPER_JAVA);
+  const run = javaRun(); f.controller.runStarted(run); f.controller.runCompleted(javaFail(run), "", compileEvidence);
+  f.setActivePath("src/demo/Helper.java"); f.activity();
+  f.advance(); await f.controller.tick();
+  assert.equal(f.calls.length, 0);
+});
+
+test("a Java exception sends one request with its stack, and nothing typed or printed by the program", async () => {
+  const f = fixture(); f.controller.configure(true, "demo"); f.setActivePath("src/demo/App.java"); f.setContent(HELPER_JAVA);
+  const run = javaRun(); f.controller.runStarted(run); f.controller.runCompleted(javaFail(run), "", runtimeEvidence);
+  f.advance(); await f.controller.tick();
+  assert.equal(f.calls.length, 1);
+  const error = f.calls[0].contextPackage!.items.find((item) => item.type === "controlled_run_error")!;
+  assert.match(error.content, /ArithmeticException: \/ by zero\n\tat demo\.Helper\.go\(Helper\.java:4\)/);
+  assert.match(f.states.at(-1)!.reason!, /^Your latest java run failed at src\/demo\/Helper\.java:4/);
+});
+
+test("with Auto-explain off a Java failure sends nothing, and enabling later does not replay it", async () => {
+  const f = fixture(); f.setActivePath("src/demo/App.java"); f.setContent(HELPER_JAVA);
+  const run = javaRun(); f.controller.runStarted(run); f.controller.runCompleted(javaFail(run), "", compileEvidence);
+  f.advance(); await f.controller.tick();
+  f.controller.configure(true, "demo"); f.advance(); await f.controller.tick();
+  assert.equal(f.calls.length, 0);
+  // A run that began before the switch was turned on is not explained either: it affects future runs only.
+  const early = javaRun(); f.controller.configure(false, "demo"); f.controller.runStarted(early);
+  f.controller.configure(true, "demo"); f.controller.runCompleted(javaFail(early), "", compileEvidence);
+  f.advance(); await f.controller.tick();
+  assert.equal(f.calls.length, 0);
+});
+
+test("successful, stopped and evidence-free Java runs send nothing", async () => {
+  const f = fixture(); f.controller.configure(true, "demo"); f.setActivePath("src/demo/App.java"); f.setContent(HELPER_JAVA);
+  for (const event of [javaFail(javaRun(), "succeeded", 0), javaFail(javaRun(), "stopped", null)]) {
+    const run = { ...javaRun(), runId: event.runId }; f.controller.runStarted(run); f.controller.runCompleted(event, "", undefined);
+    f.advance(); await f.controller.tick();
+  }
+  // A nonzero exit with nothing to point at follows the existing policy and says why.
+  const bare = javaRun(); f.controller.runStarted(bare); f.controller.runCompleted(javaFail(bare, "failed", 3), "", undefined);
+  f.advance(); await f.controller.tick();
+  assert.equal(f.calls.length, 0);
+  assert.match(f.states.at(-1)!.message, /No reliable source location/);
+});
+
+test("a session authorised before Java was included needs fresh consent for Java", async () => {
+  const f = fixture(); f.controller.configure(true, "demo", ["python", "javascript"]); f.setActivePath("src/demo/App.java"); f.setContent(HELPER_JAVA);
+  const run = javaRun(); f.controller.runStarted(run); f.controller.runCompleted(javaFail(run), "", compileEvidence);
+  f.advance(); await f.controller.tick();
+  assert.equal(f.calls.length, 0);
+  assert.match(f.states.at(-1)!.message, /turned on before Java runs were included/);
+  f.setContent("value = 0\nprint(1 / value)\n"); f.setActivePath("main.py");
+  f.controller.runStarted(snapshot()); // Python keeps working under the old wording.
+  assert.equal(f.states.at(-1)!.status, "armed");
+});
+
+test("Java secrets and excluded files fail closed", () => {
+  const candidate = { snapshot: { runId: randomUUID(), relativePath: "src/demo/Helper.java", language: "java" as const, content: HELPER_JAVA }, line: 5, error: compileEvidence.text };
+  assert.ok(buildAutomaticRunRequest(candidate, "demo", policy));
+  const masked = buildAutomaticRunRequest({ ...candidate, error: `${compileEvidence.text}\nat /Users/someone/project/App.java:3 (file:///C:/work/App.java)` }, "demo", policy)!
+    .contextPackage!.items.find((item) => item.type === "controlled_run_error")!.content;
+  assert.match(masked, /src\/demo\/Helper\.java:5: error/, "a workspace-relative path keeps its file name");
+  assert.doesNotMatch(masked, /someone|C:\/work/);
+  assert.match(masked, /\[local path\]/);
+  assert.equal(buildAutomaticRunRequest(candidate, "demo", { ...policy, exclusions: ["src/demo/*"] }), null);
+  assert.equal(buildAutomaticRunRequest({ ...candidate, snapshot: { ...candidate.snapshot, content: HELPER_JAVA + 'String key = "sk-live-abcdefghijklmnop123456";\n' } }, "demo", policy), null);
 });
