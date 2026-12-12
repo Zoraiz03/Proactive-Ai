@@ -29,9 +29,8 @@ export async function middleware(request: NextRequest) {
   return response;
 }
 
+// Only the API routes and the two account pages use the Supabase session cookie. The marketing pages are static,
+// so they must not call Supabase on every view (and keep working without Supabase configured in a preview).
 export const config = {
-  matcher: [
-    // everything except static assets
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
-  ],
+  matcher: ["/api/:path*", "/login", "/signup"],
 };

@@ -13,20 +13,37 @@ export interface Session {
   role: "user" | "admin";
 }
 
+export interface SignUpResult {
+  error: string | null;
+  /** True when Supabase created the account but wants the email address confirmed before signing in. */
+  needsEmailConfirmation: boolean;
+}
+
+/** Creates the account and reports whether email confirmation is still required. */
+export async function signUpAccount(
+  name: string,
+  email: string,
+  password: string
+): Promise<SignUpResult> {
+  const supabase = createClient();
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    // Consumed by the handle_new_user() trigger to seed the profile row.
+    options: { data: { name } },
+  });
+  if (error) return { error: error.message, needsEmailConfirmation: false };
+  // No session means the project requires email confirmation (or the address already exists).
+  return { error: null, needsEmailConfirmation: !data.session };
+}
+
 /** Returns an error message, or null on success. */
 export async function signUp(
   name: string,
   email: string,
   password: string
 ): Promise<string | null> {
-  const supabase = createClient();
-  const { error } = await supabase.auth.signUp({
-    email,
-    password,
-    // Consumed by the handle_new_user() trigger to seed the profile row.
-    options: { data: { name } },
-  });
-  return error ? error.message : null;
+  return (await signUpAccount(name, email, password)).error;
 }
 
 /** Returns an error message, or null on success. */

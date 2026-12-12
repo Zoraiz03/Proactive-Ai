@@ -2,112 +2,177 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Website design tokens. The values come from the desktop app's "Graphite & Amber" dark theme
+ * (apps/desktop/src/renderer/src/themes/dark.css) so the site and the product read as one thing.
+ * This file styles the website only; the desktop app has its own stylesheet.
+ */
 :root {
-  /* Proactive·AI palette — from scope document mockups */
-  --cream: #faf7f0;
-  --cream-deep: #f3ecdf;
-  --card: #fdfbf6;
-  --ink: #2b2118;
-  --ink-soft: #5c4d3d;
-  --bronze: #8a5a34;
-  --bronze-deep: #6f4e2e;
-  --ember: #b4552d;
-  --sand: #e8dfd0;
-  --tan: #b9a68f;
+  color-scheme: dark;
+  --accent-ink: var(--accent);
+  --keyword: #ff9e64;
+
+  --bg: #0d0e11;
+  --surface: #121317;
+  --surface-2: #16181d;
+  --raised: #1e2027;
+  --line: #23262d;
+  --line-strong: #2c3038;
+
+  --fg: #e7e9ee;
+  --fg-2: #c3c8d1;
+  --muted: #9ba1ad;
+  --subtle: #858b97;
+
+  --accent: #f2a65a;
+  --accent-hover: #ffbf80;
+  --accent-fg: #1a1206;
+  --accent-soft: rgb(242 166 90 / 12%);
+  --accent-line: rgb(242 166 90 / 35%);
+
+  --success: #5fd39a;
+  --info: #7ab8ff;
+  --danger: #ff9a9a;
+
+  --radius: 8px;
+  --radius-lg: 12px;
+  --shadow-window: 0 40px 80px -24px rgb(0 0 0 / 70%), 0 0 0 1px rgb(255 255 255 / 3%);
 }
 
-html,
+/* White canvas and contrasting amber ink from the desktop light theme. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #f7f8fa;
+  --surface-2: #f1f3f6;
+  --raised: #e8eaee;
+  --line: #e0e3e8;
+  --line-strong: #d3d7de;
+  --fg: #1b1d22;
+  --fg-2: #3d424b;
+  --muted: #565d69;
+  --subtle: #595f6a;
+  --accent-hover: #e99645;
+  --accent-ink: #9a4b09;
+  --keyword: var(--accent-ink);
+  --accent-soft: rgb(242 166 90 / 20%);
+  --accent-line: rgb(179 90 18 / 40%);
+  --success: #0f6a3d;
+  --info: #1d4fc4;
+  --danger: #b52020;
+  --shadow-window: 0 28px 64px -24px rgb(27 29 34 / 22%);
+}
+
+:root[data-theme="light"] .dark-only,
+:root:not([data-theme="light"]) .light-only {
+  display: none;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
+  background: var(--bg);
+}
+
 body {
-  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-body {
-  background: var(--cream);
-  color: var(--ink);
-  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+::selection {
+  background: rgb(242 166 90 / 30%);
+  color: var(--fg);
 }
 
-.font-serif-display {
-  font-family: Georgia, "Times New Roman", serif;
-  letter-spacing: -0.02em;
-}
-
-/* subtle grid texture like the landing mockup */
-.hero-grid {
-  background-image: linear-gradient(var(--sand) 1px, transparent 1px),
-    linear-gradient(90deg, var(--sand) 1px, transparent 1px);
-  background-size: 56px 56px;
-  background-position: center;
-}
-
-/* TipTap document editor */
-.doc-editor .tiptap {
-  outline: none;
-  min-height: 100%;
-  max-width: 46rem;
-  margin: 0 auto;
-  padding: 2.5rem 1.5rem 6rem;
-  line-height: 1.75;
-  color: var(--ink);
-}
-.doc-editor .tiptap h1 {
-  font-size: 1.875rem;
-  font-weight: 700;
-  margin: 1.5rem 0 0.75rem;
-}
-.doc-editor .tiptap h2 {
-  font-size: 1.5rem;
-  font-weight: 700;
-  margin: 1.25rem 0 0.5rem;
-}
-.doc-editor .tiptap h3 {
-  font-size: 1.25rem;
-  font-weight: 600;
-  margin: 1rem 0 0.5rem;
-}
-.doc-editor .tiptap p {
-  margin: 0.5rem 0;
-}
-.doc-editor .tiptap ul {
-  list-style: disc;
-  padding-left: 1.5rem;
-  margin: 0.5rem 0;
-}
-.doc-editor .tiptap ol {
-  list-style: decimal;
-  padding-left: 1.5rem;
-  margin: 0.5rem 0;
-}
-.doc-editor .tiptap blockquote {
-  border-left: 3px solid var(--tan);
-  padding-left: 1rem;
-  color: var(--ink-soft);
-  margin: 0.75rem 0;
-}
-.doc-editor .tiptap code {
-  background: var(--cream-deep);
+:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 3px;
   border-radius: 4px;
-  padding: 0.1rem 0.35rem;
-  font-family: var(--font-geist-mono), ui-monospace, monospace;
-  font-size: 0.9em;
 }
-.doc-editor .tiptap pre {
-  background: var(--ink);
-  color: var(--cream);
-  border-radius: 8px;
-  padding: 1rem;
-  margin: 0.75rem 0;
-  overflow-x: auto;
+
+/* Quiet, consistent scrollbars for the few scrollable code blocks. */
+pre {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
 }
-.doc-editor .tiptap pre code {
-  background: transparent;
-  padding: 0;
-  color: inherit;
+
+/* FAQ disclosure: native <details>, so it works without JavaScript. */
+.faq-item > summary {
+  list-style: none;
+  cursor: pointer;
 }
-.doc-editor .tiptap p.is-editor-empty:first-child::before {
-  content: attr(data-placeholder);
-  color: var(--tan);
-  float: left;
-  height: 0;
-  pointer-events: none;
+.faq-item > summary::-webkit-details-marker {
+  display: none;
+}
+.faq-item[open] .faq-chevron {
+  transform: rotate(180deg);
+}
+.faq-chevron {
+  transition: transform 160ms ease;
+}
+
+/* Subtle, purposeful motion: sections ease in once; never required to read content. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  animation: rise 520ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.fade {
+  animation: fade 260ms ease both;
+}
+
+/* Hero: blinking block caret after the headline, and the status ring in the product walkthrough. */
+@keyframes caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+.caret {
+  animation: caret-blink 1.1s steps(1) infinite;
+}
+@keyframes pl-ring {
+  from {
+    transform: scale(0.6);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+.pl-ring {
+  animation: pl-ring 1.6s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
 }

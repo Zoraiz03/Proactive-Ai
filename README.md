@@ -1,10 +1,14 @@
-# Proactive·AI Workspace
+# Proactive·AI
 
 > Focused AI help, when you ask for it.
 
-A browser-based workspace for user-triggered AI suggestions across code and documents. Final Year Project, COMSATS University Islamabad, Abbottabad Campus.
+Proactive AI is an AI-powered **desktop IDE** (Electron, in `apps/desktop`). This Next.js project has two jobs: it is the product website (home, download, privacy, installation guide, account sign-up) and it is the backend the desktop app talks to (`/api/*`). There is no online editor; the former browser workspace was retired and `/workspace` redirects to the download page. See [docs/WEBSITE.md](docs/WEBSITE.md).
+
+Final Year Project, COMSATS University Islamabad, Abbottabad Campus.
 
 ## Build phases
+
+These phases are the project's history. Phase 1 describes the original browser workspace, which has since been retired in favour of the desktop app.
 
 - [x] **Phase 1 — Workspace shell**: landing page, file tree, Monaco code editor, TipTap document editor, localStorage auto-save
 - [x] **Auth + suggestion engine**: sign-in/sign-up, manual Ask Observer requests, selection-aware context, model dropdown (Gemini/DeepSeek/ChatGPT/Claude + offline demo), accept/dismiss, encrypted API-key storage
@@ -49,12 +53,12 @@ history; no dashboard policy or key changes are required.
 
 ## Stack
 
-**Frontend + backend:** Next.js 14 (App Router, Route Handlers) · React 18 · TypeScript · Tailwind CSS · Monaco Editor · TipTap · Zustand
+**Website + backend:** Next.js 14 (App Router, Route Handlers) · React 18 · TypeScript · Tailwind CSS · lucide-react. The code editor (Monaco) lives only in the desktop app.
 **Data + auth:** Supabase — Postgres, Supabase Auth, Row Level Security · Zod validation · AES-256-GCM for API keys at rest
 
 ### Security model
 
-- **Auth:** Supabase Auth (sessions in cookies, refreshed by `src/middleware.ts`).
+- **Auth:** Supabase Auth (website sessions in cookies, refreshed by `src/middleware.ts` for `/api/*`, `/login` and `/signup`; the desktop app signs in directly with Supabase and calls the API with a bearer token).
 - **Row Level Security:** every table has RLS on; `profiles` and `files` use `auth.uid() = user_id` policies so users only ever see their own rows.
 - **API keys:** the `api_keys` table has **no** client policy — the browser cannot read it at all. Only server Route Handlers, using the service-role key, decrypt keys to call AI providers. Keys are stored AES-256-GCM encrypted.
 
@@ -79,23 +83,29 @@ require a browser.
 
 ```
 src/
-  middleware.ts          # Refreshes the Supabase auth session per request
+  middleware.ts          # Refreshes the Supabase auth session for /api, /login, /signup
+  config/                # site.ts (navigation), downloads.ts (installer list)
+  content/               # FAQ and feature copy
   app/
-    page.tsx             # Landing page (figure 1 of the scope document)
-    login/, signup/      # Auth pages (figure 2)
-    workspace/page.tsx   # Three-pane workspace
-    api/
-      suggest/route.ts   # Manual suggestion endpoint
+    layout.tsx           # Fonts (Inter, JetBrains Mono), metadata
+    (site)/              # Marketing pages: /, /download, /privacy, /install
+    (auth)/              # /login and /signup
+    sitemap.ts, robots.ts, opengraph-image.tsx, icon.svg
+    api/                 # Backend for the desktop app (unchanged)
+      suggest/route.ts   # Suggestion endpoint
       suggestions/[id]/  # Outcome persistence
       keys/[provider]/   # Encrypted API-key save/delete
-  components/            # FileTree, CodeEditor, DocEditor, ObserverPanel …
+  components/
+    home/, site/         # Website sections and shared UI
+    Logo.tsx, AuthField.tsx
   lib/
     supabase/            # client.ts (browser), server.ts (SSR), service.ts (service-role)
-    auth.ts              # Supabase Auth wrapper
-    suggest.ts           # Calls the /api route handlers
+    auth.ts              # Supabase Auth wrapper (website sign-up / sign-in)
     server/              # AI providers and encryption (SERVER-ONLY)
-    manual-suggestion.ts # Selection/cursor request context helpers
-    files.ts, store.ts   # File-kind detection, Zustand store
+    manual-suggestion.ts # Request-context helpers shared with the server
+    platform.ts, zip.ts, legacy-workspace.ts   # Website helpers
+public/screenshots/      # Real screenshots of the desktop app
 supabase/
   migrations/            # Schema, RLS policies, grants, signup trigger
+apps/desktop/            # The Electron IDE
 ```

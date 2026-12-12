@@ -1,44 +1,40 @@
 "use client";
 
+import { useId } from "react";
+
 interface Props {
   label: string;
-  icon: string;
   type: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
-  trailing?: React.ReactNode;
   autoComplete?: string;
+  hint?: string;
 }
 
-export default function AuthField({
-  label,
-  icon,
-  type,
-  value,
-  onChange,
-  placeholder,
-  trailing,
-  autoComplete,
-}: Props) {
+export default function AuthField({ label, type, value, onChange, placeholder, autoComplete, hint }: Props) {
+  const id = useId();
   return (
-    <label className="block">
-      <span className="flex items-center justify-between text-xs font-medium text-ink-soft">
-        <span>
-          <span className="mr-1">{icon}</span>
-          {label}
-        </span>
-        {trailing}
-      </span>
+    <div>
+      <label htmlFor={id} className="block text-sm font-medium text-fg-2">
+        {label}
+      </label>
       <input
+        id={id}
         type={type}
         required
         value={value}
         placeholder={placeholder}
         autoComplete={autoComplete}
-        onChange={(e) => onChange(e.target.value)}
-        className="mt-1.5 w-full rounded-lg border border-sand bg-[#fffdf5] px-3.5 py-2.5 text-sm outline-none transition focus:border-bronze"
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        onChange={(event) => onChange(event.target.value)}
+        className="mt-2 min-h-11 w-full rounded-lg border border-line-strong bg-surface-2 px-3.5 text-sm text-fg outline-none transition-colors placeholder:text-subtle focus:border-accent focus:ring-2 focus:ring-[var(--accent-soft)]"
       />
-    </label>
+      {hint && (
+        <p id={`${id}-hint`} className="mt-1.5 text-xs text-subtle">
+          {hint}
+        </p>
+      )}
+    </div>
   );
 }
